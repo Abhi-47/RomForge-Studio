@@ -32,9 +32,9 @@ jobs:
           git clone --depth=1 -b "${{ inputs.kernel_branch }}" "${{ inputs.kernel_repo }}" kernel_src
           cd kernel_src
           if [ "${{ inputs.enable_ksu }}" = "kernelsu" ]; then
-            curl -LSs https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh | bash -s - || true
+            curl -LSs https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh | bash -s -
           elif [ "${{ inputs.enable_ksu }}" = "kernelsu_next" ]; then
-            curl -LSs https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh | bash -s - || true
+            curl -LSs https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh | bash -s -
           fi
 
       - name: Compile Kernel + package AnyKernel3
@@ -47,6 +47,9 @@ jobs:
           fi
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$(nproc)"
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ../ak3
+          sed -i "s/^do.devicecheck=.*/do.devicecheck=0/" ../ak3/anykernel.sh || true
+          sed -i "s|^BLOCK=.*|BLOCK=auto;|" ../ak3/anykernel.sh || true
+          sed -i "s|^IS_SLOT_DEVICE=.*|IS_SLOT_DEVICE=auto;|" ../ak3/anykernel.sh || true
           cp out/arch/arm64/boot/Image* ../ak3/
           [ -f out/arch/arm64/boot/dtbo.img ] && cp out/arch/arm64/boot/dtbo.img ../ak3/ || true
           mkdir -p ../dist

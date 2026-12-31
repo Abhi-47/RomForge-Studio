@@ -194,15 +194,31 @@ fun DashboardScreen(
             ForgeCard {
                 Text("Detected Local Device Trees", style = MaterialTheme.typography.titleMedium)
                 state.discoveredTrees.forEach { tree ->
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(tree.name, style = MaterialTheme.typography.titleMedium, color = ForgeColors.CyanAccent)
-                        Text(
-                            "${tree.arch} · platform=${tree.platform.ifBlank { "n/a" }} · A/B=${tree.abUpdater} · test_tree=${tree.hasTestScript}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ForgeColors.TextMuted,
-                        )
-                        Text(tree.path, style = MaterialTheme.typography.bodySmall, color = ForgeColors.TextMuted)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(tree.name, style = MaterialTheme.typography.titleMedium, color = ForgeColors.CyanAccent)
+                            Text(
+                                "${tree.arch} · platform=${tree.platform.ifBlank { "n/a" }} · A/B=${tree.abUpdater} · test_tree=${tree.hasTestScript}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForgeColors.TextMuted,
+                            )
+                            Text(tree.path, style = MaterialTheme.typography.bodySmall, color = ForgeColors.TextMuted)
+                        }
+                        OutlinedButton(onClick = { vm.inspectTree(tree.path) }) {
+                            Text("Inspect")
+                        }
                     }
+                }
+                if (state.inspectedTreeJson.isNotBlank()) {
+                    CodeBlockBox(
+                        title = "Tree Inspection Details",
+                        code = state.inspectedTreeJson,
+                        onCopied = { vm.showBanner(it) },
+                    )
                 }
             }
         }

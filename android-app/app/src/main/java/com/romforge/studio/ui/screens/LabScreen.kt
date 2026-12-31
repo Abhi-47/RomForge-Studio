@@ -74,7 +74,8 @@ fun LabScreen(
             OutlinedTextField(
                 value = startCmd,
                 onValueChange = { startCmd = it },
-                label = { Text("Root Start Command (optional)") },
+                label = { Text("Root Chroot Start Command (adjust rootfs if needed)") },
+                supportingText = { Text("Example: su -c 'chroot /data/local/ubuntu /bin/su - ubuntu -c \"/home/ubuntu/logs/romforge/engine/romforge_ctl.sh start\"'") },
                 modifier = Modifier.fillMaxWidth(),
             )
 

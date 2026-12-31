@@ -122,10 +122,10 @@ def build_rom_plan(cfg: RomBuildConfig, workspace_root: Path | None = None) -> d
     lines.extend([
         "",
         f'echo "[STAGE] 3/5 Configuring lunch ({lunch_combo})..."',
-        "set +u",
+        "set +euo pipefail",
         "source build/envsetup.sh",
         f"lunch {shlex.quote(lunch_combo)} || lunch {shlex.quote(lunch_prefix + '_' + codename)}-ap2a-{shlex.quote(cfg.build_variant)}",
-        "set -u",
+        "set -e",
     ])
 
     if cfg.staged_compile:

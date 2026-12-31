@@ -119,13 +119,13 @@ class JobManager:
             lines = list(job._lines)
         return lines[-max(1, min(4000, tail)):]
 
-    def subscribe(self, job_id: str) -> tuple[list[str], queue.Queue[str | None]] | None:
+    def subscribe(self, job_id: str, tail: int = 400) -> tuple[list[str], queue.Queue[str | None]] | None:
         job = self.get_job(job_id)
         if not job:
             return None
         q: queue.Queue[str | None] = queue.Queue(maxsize=1024)
         with self._lock:
-            snapshot = list(job._lines)[-200:]
+            snapshot = list(job._lines)[-max(1, min(4000, tail)):]
             if job.status in ("completed", "failed", "cancelled", "interrupted"):
                 q.put(None)
             else:
@@ -248,8 +248,8 @@ class JobManager:
             finally:
                 watchdog.stop()
                 with self._lock:
+                    job.exit_code = rc
                     if job.status != "cancelled":
-                        job.exit_code = rc
                         job.status = "completed" if rc == 0 else "failed"
                         job.status_reason = "Finished successfully" if rc == 0 else f"Exited with code {rc}"
                     job.finished_at = int(time.time())

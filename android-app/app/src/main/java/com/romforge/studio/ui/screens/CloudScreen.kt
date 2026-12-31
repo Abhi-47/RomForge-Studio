@@ -45,6 +45,7 @@ fun CloudScreen(
     var repo by rememberSaveable(state.settings.githubOwnerRepo) { mutableStateOf(state.settings.githubOwnerRepo) }
     var ref by rememberSaveable(state.settings.githubRef) { mutableStateOf(state.settings.githubRef) }
     var token by rememberSaveable(state.settings.githubToken) { mutableStateOf(state.settings.githubToken) }
+    var workflowInputsText by rememberSaveable { mutableStateOf("") }
 
     var sshHost by rememberSaveable(state.settings.sshHost) { mutableStateOf(state.settings.sshHost) }
     var sshUser by rememberSaveable(state.settings.sshUser) { mutableStateOf(state.settings.sshUser) }
@@ -109,6 +110,20 @@ fun CloudScreen(
             }
 
             if (state.workflows.isNotEmpty()) {
+                OutlinedTextField(
+                    value = workflowInputsText,
+                    onValueChange = { workflowInputsText = it },
+                    label = { Text("Optional workflow_dispatch inputs (key=value per line)") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val parsedInputs = workflowInputsText
+                    .lineSequence()
+                    .mapNotNull { line ->
+                        val idx = line.indexOf('=')
+                        if (idx > 0) line.substring(0, idx).trim() to line.substring(idx + 1).trim() else null
+                    }
+                    .toMap()
                 Text("Available Workflows", style = MaterialTheme.typography.labelMedium, color = ForgeColors.CyanAccent)
                 state.workflows.forEach { wf ->
                     Row(
@@ -121,7 +136,7 @@ fun CloudScreen(
                             Text(wf.path, style = MaterialTheme.typography.bodySmall, color = ForgeColors.TextMuted)
                         }
                         Button(
-                            onClick = { vm.dispatchGitHubWorkflow(wf.id.toString(), emptyMap()) },
+                            onClick = { vm.dispatchGitHubWorkflow(wf.id.toString(), parsedInputs) },
                             enabled = !state.busyAction && token.isNotBlank(),
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)

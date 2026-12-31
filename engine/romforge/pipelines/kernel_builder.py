@@ -97,7 +97,10 @@ def build_kernel_plan(cfg: KernelBuildConfig, workspace_root: Path | None = None
         lines.extend([
             "",
             f'echo "[STAGE] 2/5 Integrating {cfg.enable_ksu}..."',
-            f'curl -LSs {shlex.quote(ksu_script)} | bash -s - || true',
+            f'curl -LSs {shlex.quote(ksu_script)} | bash -s -',
+            'if [ ! -d KernelSU ] && [ ! -d KernelSU-Next ] && [ ! -d drivers/kernelsu ]; then',
+            '  echo "ERROR: KernelSU setup did not create KernelSU directory" >&2; exit 1',
+            "fi",
         ])
     else:
         lines.extend(["", 'echo "[STAGE] 2/5 KernelSU skipped (stock config)..."'])
@@ -149,6 +152,13 @@ def build_kernel_plan(cfg: KernelBuildConfig, workspace_root: Path | None = None
             f'AK_DIR={shlex.quote(str(ak_dir))}',
             'if [ ! -d "$AK_DIR/.git" ]; then',
             f'  git clone --depth=1 {shlex.quote(cfg.anykernel_url)} "$AK_DIR"',
+            "fi",
+            'if [ -f "$AK_DIR/anykernel.sh" ]; then',
+            f'  sed -i "s/^kernel.string=.*/kernel.string=RomForge Kernel ({codename})/" "$AK_DIR/anykernel.sh" || true',
+            '  sed -i "s/^do.devicecheck=.*/do.devicecheck=0/" "$AK_DIR/anykernel.sh" || true',
+            f'  sed -i "s/^device.name1=.*/device.name1={codename}/" "$AK_DIR/anykernel.sh" || true',
+            '  sed -i "s|^BLOCK=.*|BLOCK=auto;|" "$AK_DIR/anykernel.sh" || true',
+            '  sed -i "s|^IS_SLOT_DEVICE=.*|IS_SLOT_DEVICE=auto;|" "$AK_DIR/anykernel.sh" || true',
             "fi",
             'rm -f "$AK_DIR/Image" "$AK_DIR/Image.gz" "$AK_DIR/Image.gz-dtb" "$AK_DIR/dtbo.img"',
             'cp "$KERNEL_IMG" "$AK_DIR/"',

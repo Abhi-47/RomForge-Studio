@@ -32,6 +32,7 @@ class PipelinesAndServerTests(unittest.TestCase):
             )
             self.assertIn("KernelSU-Next", kplan["script"])
             self.assertIn("AnyKernel3", kplan["script"])
+            self.assertIn("do.devicecheck=0", kplan["script"])
             self.assertIn("LLVM=1", kplan["script"])
 
             rplan = build_rom_plan(
@@ -40,6 +41,7 @@ class PipelinesAndServerTests(unittest.TestCase):
             )
             self.assertEqual(rplan["lunch_combo"], "lineage_eqe-userdebug")
             self.assertIn("repo init --depth=1", rplan["script"])
+            self.assertIn("set +euo pipefail", rplan["script"])
 
             eqe_dir = Path("/home/ubuntu/logs/twrp_device_motorola_eqe")
             if eqe_dir.exists():
@@ -100,6 +102,14 @@ class PipelinesAndServerTests(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as err:
                     urllib.request.urlopen(f"{base}/api/telemetry", timeout=5)
                 self.assertEqual(err.exception.code, 401)
+
+                bad_tail = urllib.request.Request(
+                    f"{base}/api/jobs/nonexistent/logs?tail=notanint",
+                    headers={"Authorization": f"Bearer {ctx.auth_token}"},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as bad_err:
+                    urllib.request.urlopen(bad_tail, timeout=5)
+                self.assertEqual(bad_err.exception.code, 400)
 
                 req = urllib.request.Request(
                     f"{base}/api/telemetry",

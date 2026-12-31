@@ -13,6 +13,20 @@ from pathlib import Path
 GITHUB_API = "https://api.github.com"
 
 
+class _StripAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Prevent forwarding GitHub Bearer tokens onto signed Azure/S3 artifact download URLs."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None and "api.github.com" not in newurl:
+            new_req.headers.pop("Authorization", None)
+            new_req.unredirected_hdrs.pop("Authorization", None)
+        return new_req
+
+
+_GITHUB_OPENER = urllib.request.build_opener(_StripAuthRedirectHandler())
+
+
 def _github_request(method: str, path: str, token: str, payload: dict[str, object] | None = None) -> tuple[int, object]:
     url = path if path.startswith("https://") else f"{GITHUB_API}{path}"
     headers = {
@@ -29,7 +43,7 @@ def _github_request(method: str, path: str, token: str, payload: dict[str, objec
 
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with _GITHUB_OPENER.open(req, timeout=20) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             return resp.status, (json.loads(raw) if raw.strip() else {})
     except urllib.error.HTTPError as err:

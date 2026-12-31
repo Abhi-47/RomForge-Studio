@@ -221,8 +221,27 @@ class EngineClient {
         ok to msg
     }
 
+    fun startSshBuild(settings: AppSettings, script: String): Result<BuildJobInfo> = runCatching {
+        val payload = JSONObject()
+            .put("host", settings.sshHost)
+            .put("user", settings.sshUser)
+            .put("port", settings.sshPort)
+            .put("remote_dir", settings.sshRemoteDir)
+            .put("script", script)
+        val (code, text) = request(settings.baseUrl, "/api/cloud/ssh/start", "POST", settings.daemonToken, payload)
+        requireOk(code, text)
+        JsonParsers.parseJob(JSONObject(text).getJSONObject("job"))
+    }
+
+    fun inspectTree(settings: AppSettings, treePath: String): Result<String> = runCatching {
+        val payload = JSONObject().put("path", treePath)
+        val (code, text) = request(settings.baseUrl, "/api/trees/inspect", "POST", settings.daemonToken, payload)
+        requireOk(code, text)
+        JSONObject(text).toString(2)
+    }
+
     fun streamJobLogs(settings: AppSettings, jobId: String): Flow<String> = flow {
-        val url = URL("${settings.baseUrl}/api/jobs/$jobId/stream")
+        val url = URL("${settings.baseUrl}/api/jobs/$jobId/stream?tail=400")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 5000

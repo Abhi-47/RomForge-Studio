@@ -58,6 +58,7 @@ fun PipelinesScreen(
     var rTarget by rememberSaveable { mutableStateOf("bacon") }
     var rExecMode by rememberSaveable { mutableStateOf("cloud_github") }
     var rRoomservice by rememberSaveable { mutableStateOf("") }
+    var rForceLocal by rememberSaveable { mutableStateOf(false) }
 
     // Recovery inputs
     var recTreePath by rememberSaveable {
@@ -81,6 +82,16 @@ fun PipelinesScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Build Pipelines", style = MaterialTheme.typography.headlineSmall)
+
+        if (!state.health.online) {
+            ForgeCard(borderColor = ForgeColors.AmberWarn.copy(alpha = 0.5f)) {
+                Text(
+                    "Ubuntu chroot daemon is offline — start it from Forge tab (or ./romforge_ctl.sh start) to preview plans and run local/SSH builds.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ForgeColors.AmberWarn,
+                )
+            }
+        }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pipelineLabels.forEachIndexed { idx, label ->
@@ -128,7 +139,10 @@ fun PipelinesScreen(
                         .put("package_anykernel3", kAnyKernel)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.previewOrStartBuild("/api/builds/kernel/plan", kPayload(), startJob = false) }) {
+                    OutlinedButton(
+                        onClick = { vm.previewOrStartBuild("/api/builds/kernel/plan", kPayload(), startJob = false) },
+                        enabled = state.health.online && !state.busyAction,
+                    ) {
                         Text("Dry-Run Plan")
                     }
                     Button(
@@ -180,26 +194,51 @@ fun PipelinesScreen(
                         .put("target", rTarget)
                         .put("execution_mode", rExecMode)
                         .put("roomservice_xml", rRoomservice)
+                        .put("force_local", rForceLocal)
+                }
+                if (rExecMode == "local_8gb_extreme") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Force local override (bypass blockers)", style = MaterialTheme.typography.bodySmall, color = ForgeColors.AmberWarn)
+                        Switch(checked = rForceLocal, onCheckedChange = { rForceLocal = it })
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.previewOrStartBuild("/api/builds/rom/plan", rPayload(), startJob = false) }) {
+                    OutlinedButton(
+                        onClick = { vm.previewOrStartBuild("/api/builds/rom/plan", rPayload(), startJob = false) },
+                        enabled = state.health.online && !state.busyAction,
+                    ) {
                         Text("Check Feasibility & Plan")
                     }
-                    if (rExecMode == "local_8gb_extreme") {
-                        Button(
+                    when (rExecMode) {
+                        "local_8gb_extreme" -> Button(
                             onClick = { vm.previewOrStartBuild("/api/builds/rom/start", rPayload(), startJob = true) },
                             enabled = state.health.online && !state.busyAction,
                         ) {
                             Text("Start Local")
                         }
-                    } else {
-                        Button(
+                        "remote_ssh" -> Button(
+                            onClick = { vm.startRomOnRemoteSsh(rPayload()) },
+                            enabled = state.health.online && !state.busyAction,
+                        ) {
+                            Text("Start Remote SSH")
+                        }
+                        else -> Button(
                             onClick = {
+                                val (mUrl, mBranch, lPrefix) = when (rFlavor) {
+                                    "lineage-21.0" -> Triple("https://github.com/LineageOS/android.git", "lineage-21.0", "lineage")
+                                    "crdroid-11.0" -> Triple("https://github.com/crdroidandroid/android.git", "15.0", "lineage")
+                                    "aosp-15" -> Triple("https://android.googlesource.com/platform/manifest", "android-15.0.0_r5", "aosp")
+                                    else -> Triple("https://github.com/LineageOS/android.git", "lineage-22.1", "lineage")
+                                }
                                 vm.generateWorkflowYaml(
                                     codename = rCodename,
-                                    manifestUrl = "https://github.com/LineageOS/android.git",
-                                    branch = rFlavor,
-                                    lunch = "lineage_${rCodename}-userdebug",
+                                    manifestUrl = mUrl,
+                                    branch = mBranch,
+                                    lunch = "${lPrefix}_${rCodename}-userdebug",
                                 )
                             },
                             enabled = state.health.online && !state.busyAction,
@@ -212,6 +251,17 @@ fun PipelinesScreen(
 
             2 -> ForgeCard {
                 Text("Recovery Builder (TWRP / OrangeFox)", style = MaterialTheme.typography.titleMedium)
+                if (state.discoveredTrees.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.discoveredTrees.forEach { tree ->
+                            FilterChip(
+                                selected = recTreePath == tree.path,
+                                onClick = { recTreePath = tree.path },
+                                label = { Text(tree.name) },
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = recTreePath,
                     onValueChange = { recTreePath = it },
@@ -240,7 +290,10 @@ fun PipelinesScreen(
                         .put("mode", recMode)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.previewOrStartBuild("/api/builds/recovery/plan", recPayload(), startJob = false) }) {
+                    OutlinedButton(
+                        onClick = { vm.previewOrStartBuild("/api/builds/recovery/plan", recPayload(), startJob = false) },
+                        enabled = state.health.online && !state.busyAction,
+                    ) {
                         Text("Inspect Plan")
                     }
                     Button(

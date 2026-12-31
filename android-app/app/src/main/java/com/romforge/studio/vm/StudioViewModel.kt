@@ -48,6 +48,7 @@ data class StudioUiState(
     val preflight: PreflightReport? = null,
     val swapPlan: SwapPlanResult? = null,
     val discoveredTrees: List<DeviceTreeInfo> = emptyList(),
+    val inspectedTreeJson: String = "",
     val lastPlanPreview: BuildPlanPreview? = null,
     val generatedTreeBundle: TreeBundleResult? = null,
     val jobs: List<BuildJobInfo> = emptyList(),
@@ -280,14 +281,62 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val cfg = _state.value.settings
         _state.update { it.copy(consoleLines = emptyList()) }
         logStreamJob = viewModelScope.launch {
-            loadJobLogs(jobId)
+            var receivedAny = false
             engine.streamJobLogs(cfg, jobId).collect { line ->
+                receivedAny = true
                 _state.update { s ->
                     val updated = (s.consoleLines + line).takeLast(1200)
                     s.copy(consoleLines = updated)
                 }
             }
+            if (!receivedAny) {
+                loadJobLogs(jobId)
+            }
             refreshAll()
+        }
+    }
+
+    fun inspectTree(path: String) {
+        val cfg = _state.value.settings
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            val res = withContext(Dispatchers.IO) { engine.inspectTree(cfg, path) }
+            res.onSuccess { jsonPretty ->
+                _state.update { it.copy(busyAction = false, inspectedTreeJson = jsonPretty) }
+            }.onFailure { err ->
+                _state.update { it.copy(busyAction = false, bannerMessage = err.message ?: "Inspect failed") }
+            }
+        }
+    }
+
+    fun startRomOnRemoteSsh(romPayload: JSONObject) {
+        val cfg = _state.value.settings
+        if (cfg.sshHost.isBlank()) {
+            _state.update { it.copy(activeTab = ForgeTab.CLOUD, bannerMessage = "Configure Remote SSH host in Cloud tab first") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            val planRes = withContext(Dispatchers.IO) { engine.planOrStartBuild(cfg, "/api/builds/rom/plan", romPayload) }
+            planRes.onSuccess { (plan, _) ->
+                val sshRes = withContext(Dispatchers.IO) { engine.startSshBuild(cfg, plan.script) }
+                sshRes.onSuccess { job ->
+                    _state.update {
+                        it.copy(
+                            busyAction = false,
+                            lastPlanPreview = plan,
+                            selectedJobId = job.jobId,
+                            activeTab = ForgeTab.CONSOLE,
+                            bannerMessage = "Started Remote SSH build: ${job.title}",
+                        )
+                    }
+                    subscribeToJob(job.jobId)
+                }.onFailure { err ->
+                    _state.update { it.copy(busyAction = false, bannerMessage = err.message ?: "SSH start failed") }
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(busyAction = false, bannerMessage = err.message ?: "Plan failed") }
+            }
         }
     }
 

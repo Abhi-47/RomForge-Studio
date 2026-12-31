@@ -84,6 +84,7 @@ class TelemetryAndProfileTests(unittest.TestCase):
 
         scripts = generate_swap_script("/swapfile.romforge", size_gb=16)
         self.assertIn("sudo mkswap", scripts["setup_script"])
+        self.assertIn("non-sparse zero-filled blocks", scripts["setup_script"])
         self.assertIn("sudo swapoff", scripts["teardown_script"])
 
     def test_live_snapshot(self) -> None:

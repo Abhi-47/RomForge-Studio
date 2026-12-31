@@ -183,7 +183,11 @@ class RomForgeHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, job.to_dict())
                 return
             if len(parts) == 4 and parts[3] == "logs":
-                tail = int(qs.get("tail", ["400"])[0])
+                try:
+                    tail = int(qs.get("tail", ["400"])[0])
+                except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid tail query parameter"})
+                    return
                 job = self.ctx.jobs.get_job(parts[2])
                 if not job:
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": "Job not found"})
@@ -194,13 +198,17 @@ class RomForgeHandler(BaseHTTPRequestHandler):
                 })
                 return
             if len(parts) == 4 and parts[3] == "stream":
-                self._handle_sse(parts[2])
+                try:
+                    tail = int(qs.get("tail", ["400"])[0])
+                except ValueError:
+                    tail = 400
+                self._handle_sse(parts[2], tail=tail)
                 return
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown endpoint: {path}"})
 
-    def _handle_sse(self, job_id: str) -> None:
-        sub = self.ctx.jobs.subscribe(job_id)
+    def _handle_sse(self, job_id: str, tail: int = 400) -> None:
+        sub = self.ctx.jobs.subscribe(job_id, tail=tail)
         if sub is None:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Job not found"})
             return
