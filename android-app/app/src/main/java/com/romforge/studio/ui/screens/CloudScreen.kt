@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,13 +32,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.romforge.studio.data.PresetCatalog
 import com.romforge.studio.ui.components.CodeBlockBox
 import com.romforge.studio.ui.components.ForgeCard
+import com.romforge.studio.ui.components.ForgeDropdown
 import com.romforge.studio.ui.components.StatusPill
 import com.romforge.studio.ui.theme.ForgeColors
 import com.romforge.studio.vm.StudioUiState
 import com.romforge.studio.vm.StudioViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CloudScreen(
     state: StudioUiState,
@@ -45,6 +51,7 @@ fun CloudScreen(
     var repo by rememberSaveable(state.settings.githubOwnerRepo) { mutableStateOf(state.settings.githubOwnerRepo) }
     var ref by rememberSaveable(state.settings.githubRef) { mutableStateOf(state.settings.githubRef) }
     var token by rememberSaveable(state.settings.githubToken) { mutableStateOf(state.settings.githubToken) }
+    var selectedPresetId by rememberSaveable { mutableStateOf("none") }
     var workflowInputsText by rememberSaveable { mutableStateOf("") }
 
     var sshHost by rememberSaveable(state.settings.sshHost) { mutableStateOf(state.settings.sshHost) }
@@ -65,10 +72,21 @@ fun CloudScreen(
         ForgeCard {
             Text("GitHub Actions Builder", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Triggers workflows directly from your phone over HTTPS (works even when Ubuntu chroot is stopped).",
+                "Pick a repository or enter your own to list workflows, dispatch builds with preset inputs, and inspect artifacts.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = ForgeColors.TextMuted,
             )
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PresetCatalog.quickRepos.forEach { presetRepo ->
+                    FilterChip(
+                        selected = repo == presetRepo,
+                        onClick = { repo = presetRepo },
+                        label = { Text(presetRepo.substringAfter("/")) },
+                    )
+                }
+            }
+
             OutlinedTextField(value = repo, onValueChange = { repo = it }, label = { Text("Repository (owner/repo)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("Branch / Ref") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
@@ -110,10 +128,20 @@ fun CloudScreen(
             }
 
             if (state.workflows.isNotEmpty()) {
+                ForgeDropdown(
+                    label = "Dispatch Inputs Preset",
+                    items = PresetCatalog.workflowInputPresets,
+                    selectedLabel = PresetCatalog.workflowInputPresets.firstOrNull { it.id == selectedPresetId }?.label ?: "Select preset",
+                    itemLabel = { it.label },
+                    onSelect = { opt ->
+                        selectedPresetId = opt.id
+                        workflowInputsText = opt.subtitle
+                    },
+                )
                 OutlinedTextField(
                     value = workflowInputsText,
                     onValueChange = { workflowInputsText = it },
-                    label = { Text("Optional workflow_dispatch inputs (key=value per line)") },
+                    label = { Text("Workflow Inputs (key=value per line)") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -155,24 +183,39 @@ fun CloudScreen(
                         run.status == "in_progress" || run.status == "queued" -> ForgeColors.CyanAccent
                         else -> ForgeColors.AmberWarn
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${run.name} (${run.headBranch})", style = MaterialTheme.typography.bodyMedium)
-                            Text(run.createdAt, style = MaterialTheme.typography.bodySmall, color = ForgeColors.TextMuted)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${run.name} (${run.headBranch})", style = MaterialTheme.typography.bodyMedium)
+                                Text(run.createdAt, style = MaterialTheme.typography.bodySmall, color = ForgeColors.TextMuted)
+                            }
                             StatusPill(label = run.conclusion.ifBlank { run.status }.uppercase(), color = statusColor)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
                                     runCatching {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(run.htmlUrl)))
                                     }
                                 }
-                            ) { Text("Open") }
+                            ) { Text("Open Run") }
+                            if (run.conclusion == "success") {
+                                OutlinedButton(onClick = { vm.loadRunArtifacts(run.id) }) {
+                                    Text("Artifacts")
+                                }
+                            }
+                        }
+                        state.runArtifacts[run.id]?.forEach { art ->
+                            val sizeMb = String.format("%.1f MB", art.sizeBytes / (1024.0 * 1024.0))
+                            Text(
+                                "• ${art.name} ($sizeMb) — download via Open Run",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForgeColors.EmeraldOk,
+                            )
                         }
                     }
                 }

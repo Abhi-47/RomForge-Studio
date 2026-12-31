@@ -18,10 +18,12 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .build_profiles import assess_feasibility, compute_build_env
+from .catalog import get_full_catalog, scan_kernel_defconfigs
 from .cloud_offload import (
     build_ssh_offload_script,
     dispatch_workflow,
     get_run_jobs,
+    list_artifacts,
     list_runs,
     list_workflows,
     render_custom_rom_workflow_yaml,
@@ -154,6 +156,10 @@ class RomForgeHandler(BaseHTTPRequestHandler):
 
         if path == "/api/preflight":
             self._send_json(HTTPStatus.OK, audit_environment(self.ctx.workspaces_dir))
+            return
+
+        if path == "/api/catalog":
+            self._send_json(HTTPStatus.OK, get_full_catalog(discover_device_trees()))
             return
 
         if path == "/api/trees/discover":
@@ -325,6 +331,12 @@ class RomForgeHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, result)
             return
 
+        if path == "/api/builds/kernel/defconfigs":
+            src = str(body.get("local_source_dir", ""))
+            arch = str(body.get("arch", "arm64"))
+            self._send_json(HTTPStatus.OK, {"defconfigs": scan_kernel_defconfigs(src, arch=arch)})
+            return
+
         if path in ("/api/builds/kernel/plan", "/api/builds/kernel/start"):
             cfg = KernelBuildConfig(
                 codename=str(body.get("codename", "eqe")),
@@ -334,6 +346,7 @@ class RomForgeHandler(BaseHTTPRequestHandler):
                 local_source_dir=str(body.get("local_source_dir", "")),
                 arch=str(body.get("arch", "arm64")),
                 use_llvm=bool(body.get("use_llvm", True)),
+                compiler_mode=str(body.get("compiler_mode", "llvm")),
                 enable_ksu=str(body.get("enable_ksu", "none")),
                 package_anykernel3=bool(body.get("package_anykernel3", True)),
                 shallow_clone=bool(body.get("shallow_clone", True)),
@@ -458,6 +471,10 @@ class RomForgeHandler(BaseHTTPRequestHandler):
 
         if path == "/api/cloud/github/run-jobs":
             self._send_json(HTTPStatus.OK, get_run_jobs(str(body["owner_repo"]), int(body["run_id"]), str(body.get("token", ""))))
+            return
+
+        if path == "/api/cloud/github/artifacts":
+            self._send_json(HTTPStatus.OK, list_artifacts(str(body["owner_repo"]), int(body["run_id"]), str(body.get("token", ""))))
             return
 
         if path == "/api/cloud/github/template":

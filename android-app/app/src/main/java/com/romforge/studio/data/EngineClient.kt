@@ -240,6 +240,36 @@ class EngineClient {
         JSONObject(text).toString(2)
     }
 
+    fun fetchCatalog(settings: AppSettings): Result<CatalogData> = runCatching {
+        val (code, text) = request(settings.baseUrl, "/api/catalog", "GET", settings.daemonToken)
+        requireOk(code, text)
+        PresetCatalog.parseServerCatalog(JSONObject(text))
+    }
+
+    fun scanDefconfigs(settings: AppSettings, localSourceDir: String): Result<List<String>> = runCatching {
+        val payload = JSONObject().put("local_source_dir", localSourceDir)
+        val (code, text) = request(settings.baseUrl, "/api/builds/kernel/defconfigs", "POST", settings.daemonToken, payload)
+        requireOk(code, text)
+        JsonParsers.jsonStringList(JSONObject(text).optJSONArray("defconfigs"))
+    }
+
+    fun probeAdbProps(settings: AppSettings): Result<Map<String, String>> = runCatching {
+        val (code, text) = request(settings.baseUrl, "/api/adb/props", "GET", settings.daemonToken)
+        requireOk(code, text)
+        val obj = JSONObject(text)
+        if (!obj.optBoolean("ok", false)) {
+            error(obj.optString("error", "No ADB device connected"))
+        }
+        val propsObj = obj.optJSONObject("props") ?: JSONObject()
+        buildMap {
+            val keys = propsObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                put(k, propsObj.optString(k))
+            }
+        }
+    }
+
     fun streamJobLogs(settings: AppSettings, jobId: String): Flow<String> = flow {
         val url = URL("${settings.baseUrl}/api/jobs/$jobId/stream?tail=400")
         val conn = (url.openConnection() as HttpURLConnection).apply {

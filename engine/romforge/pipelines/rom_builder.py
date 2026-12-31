@@ -7,39 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..build_profiles import assess_feasibility, compute_build_env
+from ..catalog import ROM_CATALOG
 from ..config import ProfileId, get_workspaces_dir
 from ..preflight import audit_environment
 
-ROM_PRESETS: dict[str, dict[str, str]] = {
-    "lineage-22.1": {
-        "label": "LineageOS 22.1 (Android 15)",
-        "manifest_url": "https://github.com/LineageOS/android.git",
-        "branch": "lineage-22.1",
-        "lunch_prefix": "lineage",
-        "target": "bacon",
-    },
-    "lineage-21.0": {
-        "label": "LineageOS 21.0 (Android 14)",
-        "manifest_url": "https://github.com/LineageOS/android.git",
-        "branch": "lineage-21.0",
-        "lunch_prefix": "lineage",
-        "target": "bacon",
-    },
-    "crdroid-11.0": {
-        "label": "crDroid 11.x (Android 15)",
-        "manifest_url": "https://github.com/crdroidandroid/android.git",
-        "branch": "15.0",
-        "lunch_prefix": "lineage",
-        "target": "bacon",
-    },
-    "aosp-15": {
-        "label": "Pure AOSP (Android 15)",
-        "manifest_url": "https://android.googlesource.com/platform/manifest",
-        "branch": "android-15.0.0_r5",
-        "lunch_prefix": "aosp",
-        "target": "otapackage",
-    },
-}
+ROM_PRESETS = ROM_CATALOG
 
 
 @dataclass

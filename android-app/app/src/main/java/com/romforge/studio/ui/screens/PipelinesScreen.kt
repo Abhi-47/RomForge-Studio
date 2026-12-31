@@ -17,7 +17,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,8 +28,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.romforge.studio.data.DevicePreset
+import com.romforge.studio.data.PresetCatalog
+import com.romforge.studio.data.SelectOption
 import com.romforge.studio.ui.components.CodeBlockBox
 import com.romforge.studio.ui.components.ForgeCard
+import com.romforge.studio.ui.components.ForgeDropdown
 import com.romforge.studio.ui.components.StatusPill
 import com.romforge.studio.ui.theme.ForgeColors
 import com.romforge.studio.vm.StudioUiState
@@ -40,23 +46,60 @@ fun PipelinesScreen(
     state: StudioUiState,
     vm: StudioViewModel,
 ) {
-    var modeIdx by rememberSaveable { mutableIntStateOf(0) }
-    val pipelineLabels = listOf("Kernel + KSU", "Custom ROM", "TWRP Recovery", "Tree Wizard")
+    val catalog = state.catalog
+    var modeIdx by rememberSaveable { mutableIntStateOf(state.requestedPipelineIndex) }
+    LaunchedEffect(state.requestedPipelineIndex) {
+        modeIdx = state.requestedPipelineIndex
+    }
+
+    val pipelineLabels = listOf("Kernel + KSU", "Custom ROM", "TWRP / Fox", "Tree Wizard")
+
+    // Device picker options (catalog devices + current phone)
+    val thisPhonePreset = state.hardware?.let { hw ->
+        DevicePreset(
+            id = "this_phone",
+            label = "This Phone: ${hw.model} (${hw.device})",
+            codename = hw.device.ifBlank { "eqe" },
+            brand = hw.brand.ifBlank { "motorola" },
+            manufacturer = hw.brand.ifBlank { "motorola" },
+            model = hw.model.ifBlank { "Android Device" },
+            platform = hw.board.ifBlank { "generic" },
+            abPartitions = true,
+            virtualAb = true,
+            dynamicPartitions = true,
+            bootHeaderVersion = 4,
+            shippingApiLevel = 34,
+            defaultDefconfig = "gki_defconfig",
+        )
+    }
+    val allDevices = buildList {
+        addAll(catalog.devices)
+        if (thisPhonePreset != null && catalog.devices.none { it.codename == thisPhonePreset.codename }) {
+            add(thisPhonePreset)
+        }
+    }
 
     // Kernel inputs
-    var kCodename by rememberSaveable { mutableStateOf("eqe") }
+    var kCodename by rememberSaveable { mutableStateOf(state.selectedDevice.codename) }
+    var kDefconfig by rememberSaveable { mutableStateOf(state.selectedDevice.defaultDefconfig) }
+    var ksuMode by rememberSaveable { mutableStateOf("kernelsu_next") }
+    var compilerMode by rememberSaveable { mutableStateOf("llvm") }
+    var kAnyKernel by rememberSaveable { mutableStateOf(true) }
+    var kThinLtoDisable by rememberSaveable { mutableStateOf(true) }
+    var kAdvanced by rememberSaveable { mutableStateOf(false) }
     var kRepo by rememberSaveable { mutableStateOf("") }
     var kBranch by rememberSaveable { mutableStateOf("main") }
     var kLocalDir by rememberSaveable { mutableStateOf("") }
-    var kDefconfig by rememberSaveable { mutableStateOf("gki_defconfig") }
-    var ksuMode by rememberSaveable { mutableStateOf("kernelsu_next") }
-    var kAnyKernel by rememberSaveable { mutableStateOf(true) }
 
     // Custom ROM inputs
-    var rCodename by rememberSaveable { mutableStateOf("eqe") }
-    var rFlavor by rememberSaveable { mutableStateOf("lineage-22.1") }
+    var rCodename by rememberSaveable { mutableStateOf(state.selectedDevice.codename) }
+    var rFlavorId by rememberSaveable { mutableStateOf(catalog.roms.first().id) }
     var rTarget by rememberSaveable { mutableStateOf("bacon") }
+    var rVariant by rememberSaveable { mutableStateOf("userdebug") }
     var rExecMode by rememberSaveable { mutableStateOf("cloud_github") }
+    var rAdvanced by rememberSaveable { mutableStateOf(false) }
+    var rCustomManifest by rememberSaveable { mutableStateOf("") }
+    var rCustomBranch by rememberSaveable { mutableStateOf("") }
     var rRoomservice by rememberSaveable { mutableStateOf("") }
     var rForceLocal by rememberSaveable { mutableStateOf(false) }
 
@@ -64,15 +107,39 @@ fun PipelinesScreen(
     var recTreePath by rememberSaveable {
         mutableStateOf(state.discoveredTrees.firstOrNull()?.path ?: "/home/ubuntu/logs/twrp_device_motorola_eqe")
     }
-    var recFlavor by rememberSaveable { mutableStateOf("twrp-14.1") }
+    var recFlavorId by rememberSaveable { mutableStateOf(catalog.recoveries.first().id) }
     var recMode by rememberSaveable { mutableStateOf("preflight_only") }
 
     // Device Tree Scaffolder inputs
-    var tCodename by rememberSaveable { mutableStateOf((state.hardware?.device ?: "").ifBlank { "eqe" }) }
-    var tBrand by rememberSaveable { mutableStateOf((state.hardware?.brand ?: "").ifBlank { "motorola" }) }
-    var tModel by rememberSaveable { mutableStateOf((state.hardware?.model ?: "").ifBlank { "Motorola Device" }) }
-    var tPlatform by rememberSaveable { mutableStateOf((state.hardware?.board ?: "").ifBlank { "crow" }) }
+    var tCodename by rememberSaveable { mutableStateOf(state.selectedDevice.codename) }
+    var tBrand by rememberSaveable { mutableStateOf(state.selectedDevice.brand) }
+    var tModel by rememberSaveable { mutableStateOf(state.selectedDevice.model) }
+    var tPlatform by rememberSaveable { mutableStateOf(state.selectedDevice.platform) }
+    var tHeaderVersion by rememberSaveable { mutableIntStateOf(state.selectedDevice.bootHeaderVersion) }
+    var tRomPrefix by rememberSaveable { mutableStateOf("lineage") }
     var tWriteWorkspace by rememberSaveable { mutableStateOf(true) }
+
+    fun applyDevicePreset(dev: DevicePreset) {
+        vm.selectDevicePreset(dev)
+        kCodename = dev.codename
+        kDefconfig = dev.defaultDefconfig
+        rCodename = dev.codename
+        tCodename = dev.codename
+        tBrand = dev.brand
+        tModel = dev.model
+        tPlatform = dev.platform
+        tHeaderVersion = dev.bootHeaderVersion
+    }
+
+    val selectedRom = catalog.roms.firstOrNull { it.id == rFlavorId } ?: catalog.roms.first()
+    val selectedRecovery = catalog.recoveries.firstOrNull { it.id == recFlavorId } ?: catalog.recoveries.first()
+
+    val defconfigOptions = buildList {
+        state.scannedDefconfigs.forEach { d -> add(SelectOption(d, "Scanned: $d")) }
+        catalog.defconfigs.forEach { preset ->
+            if (none { it.id == preset.id }) add(preset)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -93,6 +160,33 @@ fun PipelinesScreen(
             }
         }
 
+        // Top 1-Tap Device Picker
+        ForgeCard {
+            ForgeDropdown(
+                label = "Target Device Preset",
+                items = allDevices,
+                selectedLabel = state.selectedDevice.label,
+                itemLabel = { it.label },
+                onSelect = { applyDevicePreset(it) },
+            )
+            if (state.health.online) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { vm.probeAdbDeviceProps() },
+                        enabled = !state.busyAction,
+                    ) {
+                        Text("Auto-Fill from ADB")
+                    }
+                    Text(
+                        "Codename: ${state.selectedDevice.codename} · SoC: ${state.selectedDevice.platform}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ForgeColors.TextMuted,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                }
+            }
+        }
+
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pipelineLabels.forEachIndexed { idx, label ->
                 FilterChip(
@@ -106,28 +200,59 @@ fun PipelinesScreen(
         when (modeIdx) {
             0 -> ForgeCard {
                 Text("Android Kernel + KernelSU + AnyKernel3", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Compiles natively on aarch64 8 GB RAM using LLVM=1 with ThinLTO disabled & RamWatchdog.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ForgeColors.TextMuted,
+
+                ForgeDropdown(
+                    label = "Defconfig Preset",
+                    items = defconfigOptions,
+                    selectedLabel = defconfigOptions.firstOrNull { it.id == kDefconfig }?.label ?: kDefconfig,
+                    itemLabel = { it.label },
+                    onSelect = { kDefconfig = it.id },
                 )
-                OutlinedTextField(value = kCodename, onValueChange = { kCodename = it }, label = { Text("Device Codename") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = kDefconfig, onValueChange = { kDefconfig = it }, label = { Text("Defconfig (e.g. vendor/crow_GKI.config)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = kRepo, onValueChange = { kRepo = it }, label = { Text("Kernel Git Repo URL (optional if local path set)") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = kBranch, onValueChange = { kBranch = it }, label = { Text("Branch") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = kLocalDir, onValueChange = { kLocalDir = it }, label = { Text("Or Local Source Dir") }, modifier = Modifier.weight(1.5f))
-                }
-                Text("KernelSU Integration", style = MaterialTheme.typography.labelMedium, color = ForgeColors.TextMuted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("none" to "None", "kernelsu" to "KernelSU", "kernelsu_next" to "KernelSU-Next").forEach { (id, lbl) ->
-                        FilterChip(selected = ksuMode == id, onClick = { ksuMode = id }, label = { Text(lbl) })
-                    }
-                }
+
+                ForgeDropdown(
+                    label = "Root Integration",
+                    items = catalog.ksuOptions,
+                    selectedLabel = catalog.ksuOptions.firstOrNull { it.id == ksuMode }?.label ?: ksuMode,
+                    itemLabel = { it.label },
+                    onSelect = { ksuMode = it.id },
+                )
+
+                ForgeDropdown(
+                    label = "Compiler Toolchain",
+                    items = catalog.compilers,
+                    selectedLabel = catalog.compilers.firstOrNull { it.id == compilerMode }?.label ?: compilerMode,
+                    itemLabel = { it.label },
+                    onSelect = { compilerMode = it.id },
+                )
+
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Package AnyKernel3 flashable ZIP", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = kAnyKernel, onCheckedChange = { kAnyKernel = it })
                 }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Disable ThinLTO (8 GB RAM safe)", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = kThinLtoDisable, onCheckedChange = { kThinLtoDisable = it })
+                }
+
+                TextButton(onClick = { kAdvanced = !kAdvanced }) {
+                    Text(if (kAdvanced) "Hide Source & Advanced ▲" else "Source URL / Local Path & Custom Defconfig ▼")
+                }
+
+                if (kAdvanced) {
+                    OutlinedTextField(value = kCodename, onValueChange = { kCodename = it }, label = { Text("Device Codename") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = kDefconfig, onValueChange = { kDefconfig = it }, label = { Text("Custom Defconfig") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = kRepo, onValueChange = { kRepo = it }, label = { Text("Kernel Git Repo URL") }, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = kBranch, onValueChange = { kBranch = it }, label = { Text("Branch") }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = kLocalDir, onValueChange = { kLocalDir = it }, label = { Text("Local Source Dir") }, modifier = Modifier.weight(1.5f))
+                    }
+                    if (kLocalDir.isNotBlank() && state.health.online) {
+                        OutlinedButton(onClick = { vm.scanKernelDefconfigs(kLocalDir) }) {
+                            Text("Scan Defconfigs in Local Dir")
+                        }
+                    }
+                }
+
                 val kPayload = {
                     JSONObject()
                         .put("codename", kCodename)
@@ -135,8 +260,10 @@ fun PipelinesScreen(
                         .put("repo_url", kRepo)
                         .put("branch", kBranch)
                         .put("local_source_dir", kLocalDir)
+                        .put("compiler_mode", compilerMode)
                         .put("enable_ksu", ksuMode)
                         .put("package_anykernel3", kAnyKernel)
+                        .put("disable_thinlto", kThinLtoDisable)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -155,22 +282,39 @@ fun PipelinesScreen(
             }
 
             1 -> ForgeCard {
-                Text("Full Custom ROM From Source", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Choose Cloud Offload (GitHub Actions / Remote SSH) for reliable full ROM ZIPs, or test Experimental Local 8 GB Mode.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ForgeColors.TextMuted,
+                Text("Custom ROM Builder (10 ROM Bases)", style = MaterialTheme.typography.titleMedium)
+
+                ForgeDropdown(
+                    label = "Select ROM Base",
+                    items = catalog.roms,
+                    selectedLabel = selectedRom.label,
+                    itemLabel = { it.label },
+                    onSelect = { rom ->
+                        rFlavorId = rom.id
+                        rTarget = rom.defaultTarget
+                    },
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("lineage-22.1", "lineage-21.0", "crdroid-11.0", "aosp-15").forEach { f ->
-                        FilterChip(selected = rFlavor == f, onClick = { rFlavor = f }, label = { Text(f) })
-                    }
-                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = rCodename, onValueChange = { rCodename = it }, label = { Text("Codename") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = rTarget, onValueChange = { rTarget = it }, label = { Text("Target (bacon/bootimage)") }, modifier = Modifier.weight(1.3f))
+                    ForgeDropdown(
+                        label = "Build Target",
+                        items = catalog.romTargets,
+                        selectedLabel = catalog.romTargets.firstOrNull { it.id == rTarget }?.label ?: rTarget,
+                        itemLabel = { it.label },
+                        onSelect = { rTarget = it.id },
+                        modifier = Modifier.weight(1.2f),
+                    )
+                    ForgeDropdown(
+                        label = "Variant",
+                        items = catalog.buildVariants,
+                        selectedLabel = rVariant,
+                        itemLabel = { it.label },
+                        onSelect = { rVariant = it.id },
+                        modifier = Modifier.weight(0.9f),
+                    )
                 }
-                Text("Execution Mode", style = MaterialTheme.typography.labelMedium, color = ForgeColors.TextMuted)
+
+                Text("Where to Build", style = MaterialTheme.typography.labelMedium, color = ForgeColors.TextMuted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         "cloud_github" to "GitHub Actions",
@@ -180,38 +324,53 @@ fun PipelinesScreen(
                         FilterChip(selected = rExecMode == id, onClick = { rExecMode = id }, label = { Text(lbl) })
                     }
                 }
-                OutlinedTextField(
-                    value = rRoomservice,
-                    onValueChange = { rRoomservice = it },
-                    label = { Text("Optional roomservice.xml local manifest") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+
+                TextButton(onClick = { rAdvanced = !rAdvanced }) {
+                    Text(if (rAdvanced) "Hide Custom Manifest & Options ▲" else "Custom Manifest / roomservice.xml / Override ▼")
+                }
+
+                if (rAdvanced) {
+                    OutlinedTextField(value = rCodename, onValueChange = { rCodename = it }, label = { Text("Device Codename") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = rCustomManifest, onValueChange = { rCustomManifest = it }, label = { Text("Override Manifest URL (optional)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = rCustomBranch, onValueChange = { rCustomBranch = it }, label = { Text("Override Branch (optional)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = rRoomservice,
+                        onValueChange = { rRoomservice = it },
+                        label = { Text("roomservice.xml local manifest (optional)") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (rExecMode == "local_8gb_extreme") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Force local override (bypass blockers)", style = MaterialTheme.typography.bodySmall, color = ForgeColors.AmberWarn)
+                            Switch(checked = rForceLocal, onCheckedChange = { rForceLocal = it })
+                        }
+                    }
+                }
+
                 val rPayload = {
                     JSONObject()
                         .put("codename", rCodename)
-                        .put("rom_flavor", rFlavor)
+                        .put("rom_flavor", rFlavorId)
+                        .put("manifest_url", rCustomManifest)
+                        .put("branch", rCustomBranch)
                         .put("target", rTarget)
+                        .put("build_variant", rVariant)
                         .put("execution_mode", rExecMode)
                         .put("roomservice_xml", rRoomservice)
                         .put("force_local", rForceLocal)
                 }
-                if (rExecMode == "local_8gb_extreme") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Force local override (bypass blockers)", style = MaterialTheme.typography.bodySmall, color = ForgeColors.AmberWarn)
-                        Switch(checked = rForceLocal, onCheckedChange = { rForceLocal = it })
-                    }
-                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { vm.previewOrStartBuild("/api/builds/rom/plan", rPayload(), startJob = false) },
                         enabled = state.health.online && !state.busyAction,
                     ) {
-                        Text("Check Feasibility & Plan")
+                        Text("Feasibility & Plan")
                     }
                     when (rExecMode) {
                         "local_8gb_extreme" -> Button(
@@ -228,17 +387,11 @@ fun PipelinesScreen(
                         }
                         else -> Button(
                             onClick = {
-                                val (mUrl, mBranch, lPrefix) = when (rFlavor) {
-                                    "lineage-21.0" -> Triple("https://github.com/LineageOS/android.git", "lineage-21.0", "lineage")
-                                    "crdroid-11.0" -> Triple("https://github.com/crdroidandroid/android.git", "15.0", "lineage")
-                                    "aosp-15" -> Triple("https://android.googlesource.com/platform/manifest", "android-15.0.0_r5", "aosp")
-                                    else -> Triple("https://github.com/LineageOS/android.git", "lineage-22.1", "lineage")
-                                }
                                 vm.generateWorkflowYaml(
                                     codename = rCodename,
-                                    manifestUrl = mUrl,
-                                    branch = mBranch,
-                                    lunch = "${lPrefix}_${rCodename}-userdebug",
+                                    manifestUrl = rCustomManifest.ifBlank { selectedRom.manifestUrl },
+                                    branch = rCustomBranch.ifBlank { selectedRom.branch },
+                                    lunch = "${selectedRom.lunchPrefix}_${rCodename}-$rVariant",
                                 )
                             },
                             enabled = state.health.online && !state.busyAction,
@@ -250,17 +403,16 @@ fun PipelinesScreen(
             }
 
             2 -> ForgeCard {
-                Text("Recovery Builder (TWRP / OrangeFox)", style = MaterialTheme.typography.titleMedium)
+                Text("Recovery Builder (TWRP / OrangeFox / PBRP)", style = MaterialTheme.typography.titleMedium)
+
                 if (state.discoveredTrees.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.discoveredTrees.forEach { tree ->
-                            FilterChip(
-                                selected = recTreePath == tree.path,
-                                onClick = { recTreePath = tree.path },
-                                label = { Text(tree.name) },
-                            )
-                        }
-                    }
+                    ForgeDropdown(
+                        label = "Select Local Device Tree",
+                        items = state.discoveredTrees,
+                        selectedLabel = state.discoveredTrees.firstOrNull { it.path == recTreePath }?.name ?: recTreePath,
+                        itemLabel = { "${it.name} (${it.arch})" },
+                        onSelect = { recTreePath = it.path },
+                    )
                 }
                 OutlinedTextField(
                     value = recTreePath,
@@ -268,12 +420,15 @@ fun PipelinesScreen(
                     label = { Text("Device Tree Path") },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = recFlavor,
-                    onValueChange = { recFlavor = it },
-                    label = { Text("Manifest Branch (e.g. twrp-14.1)") },
-                    modifier = Modifier.fillMaxWidth(),
+
+                ForgeDropdown(
+                    label = "Recovery Flavor",
+                    items = catalog.recoveries,
+                    selectedLabel = selectedRecovery.label,
+                    itemLabel = { it.label },
+                    onSelect = { recFlavorId = it.id },
                 )
+
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         "preflight_only" to "Run Tree Preflight",
@@ -286,7 +441,8 @@ fun PipelinesScreen(
                 val recPayload = {
                     JSONObject()
                         .put("device_tree_path", recTreePath)
-                        .put("flavor", recFlavor)
+                        .put("flavor", recFlavorId)
+                        .put("manifest_url", selectedRecovery.manifestUrl)
                         .put("mode", recMode)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -307,11 +463,6 @@ fun PipelinesScreen(
 
             3 -> ForgeCard {
                 Text("From-Scratch Device Tree & Manifest Wizard", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Auto-fills from your phone's hardware props to generate BoardConfig.mk, device.mk, AndroidProducts.mk, and roomservice.xml.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ForgeColors.TextMuted,
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = tCodename, onValueChange = { tCodename = it }, label = { Text("Codename") }, modifier = Modifier.weight(1f))
                     OutlinedTextField(value = tBrand, onValueChange = { tBrand = it }, label = { Text("Brand") }, modifier = Modifier.weight(1f))
@@ -320,6 +471,30 @@ fun PipelinesScreen(
                     OutlinedTextField(value = tModel, onValueChange = { tModel = it }, label = { Text("Model") }, modifier = Modifier.weight(1.3f))
                     OutlinedTextField(value = tPlatform, onValueChange = { tPlatform = it }, label = { Text("SoC Platform") }, modifier = Modifier.weight(1f))
                 }
+                val headerOpts = listOf(
+                    SelectOption("4", "Boot Header v4 (Android 12+ GKI)"),
+                    SelectOption("3", "Boot Header v3 (Android 11)"),
+                    SelectOption("2", "Boot Header v2 (Legacy SAR)"),
+                )
+                ForgeDropdown(
+                    label = "Boot Image Header Version",
+                    items = headerOpts,
+                    selectedLabel = headerOpts.firstOrNull { it.id == tHeaderVersion.toString() }?.label ?: "Header v$tHeaderVersion",
+                    itemLabel = { it.label },
+                    onSelect = { tHeaderVersion = it.id.toIntOrNull() ?: 4 },
+                )
+                val prefixOpts = listOf(
+                    SelectOption("lineage", "LineageOS / crDroid / EvoX (lineage_)"),
+                    SelectOption("aosp", "Pure AOSP / PixelOS (aosp_)"),
+                    SelectOption("twrp", "TWRP Recovery (twrp_)"),
+                )
+                ForgeDropdown(
+                    label = "Tree Product Prefix",
+                    items = prefixOpts,
+                    selectedLabel = prefixOpts.firstOrNull { it.id == tRomPrefix }?.label ?: tRomPrefix,
+                    itemLabel = { it.label },
+                    onSelect = { tRomPrefix = it.id },
+                )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Write files to workspace directory", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = tWriteWorkspace, onCheckedChange = { tWriteWorkspace = it })
@@ -332,6 +507,11 @@ fun PipelinesScreen(
                                 .put("brand", tBrand)
                                 .put("model", tModel)
                                 .put("platform", tPlatform)
+                                .put("boot_header_version", tHeaderVersion)
+                                .put("rom_prefix", tRomPrefix)
+                                .put("ab_partitions", state.selectedDevice.abPartitions)
+                                .put("virtual_ab", state.selectedDevice.virtualAb)
+                                .put("dynamic_partitions", state.selectedDevice.dynamicPartitions)
                                 .put("write_to_workspace", tWriteWorkspace)
                         )
                     },

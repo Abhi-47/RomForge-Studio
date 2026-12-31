@@ -26,6 +26,7 @@ class PipelinesAndServerTests(unittest.TestCase):
                     defconfig="vendor/crow_GKI.config",
                     repo_url="https://github.com/example/kernel.git",
                     enable_ksu="kernelsu_next",
+                    compiler_mode="llvm",
                     package_anykernel3=True,
                 ),
                 workspace_root=ws,
@@ -34,6 +35,13 @@ class PipelinesAndServerTests(unittest.TestCase):
             self.assertIn("AnyKernel3", kplan["script"])
             self.assertIn("do.devicecheck=0", kplan["script"])
             self.assertIn("LLVM=1", kplan["script"])
+
+            suki_plan = build_kernel_plan(
+                KernelBuildConfig(codename="eqe", defconfig="gki_defconfig", enable_ksu="sukisu", compiler_mode="gcc_lld"),
+                workspace_root=ws,
+            )
+            self.assertIn("SukiSU-Ultra", suki_plan["script"])
+            self.assertIn("LD=ld.lld", suki_plan["script"])
 
             rplan = build_rom_plan(
                 RomBuildConfig(codename="eqe", rom_flavor="lineage-22.1", execution_mode="cloud_github"),
@@ -123,6 +131,28 @@ class PipelinesAndServerTests(unittest.TestCase):
                 with urllib.request.urlopen(req, timeout=5) as resp:
                     telem = json.loads(resp.read().decode())
                     self.assertIn("memory", telem)
+
+                cat_req = urllib.request.Request(
+                    f"{base}/api/catalog",
+                    headers={"Authorization": f"Bearer {ctx.auth_token}"},
+                )
+                with urllib.request.urlopen(cat_req, timeout=5) as resp:
+                    cat = json.loads(resp.read().decode())
+                    self.assertGreaterEqual(len(cat["roms"]), 10)
+                    self.assertGreaterEqual(len(cat["recoveries"]), 6)
+
+                cfg_dir = ws / "ksrc" / "arch" / "arm64" / "configs" / "vendor"
+                cfg_dir.mkdir(parents=True)
+                (cfg_dir / "crow_GKI.config").write_text("# test\n", encoding="utf-8")
+                scan_req = urllib.request.Request(
+                    f"{base}/api/builds/kernel/defconfigs",
+                    data=json.dumps({"local_source_dir": str(ws / "ksrc")}).encode(),
+                    headers={"Authorization": f"Bearer {ctx.auth_token}", "Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(scan_req, timeout=5) as resp:
+                    scanned = json.loads(resp.read().decode())
+                    self.assertIn("vendor/crow_GKI.config", scanned["defconfigs"])
 
                 # Test real background job execution through JobManager
                 job = ctx.jobs.start_script_job(

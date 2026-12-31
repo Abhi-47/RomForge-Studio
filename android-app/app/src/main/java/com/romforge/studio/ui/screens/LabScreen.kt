@@ -20,14 +20,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.romforge.studio.data.PresetCatalog
 import com.romforge.studio.ui.components.CodeBlockBox
 import com.romforge.studio.ui.components.ForgeCard
+import com.romforge.studio.ui.components.ForgeDropdown
 import com.romforge.studio.ui.components.StatusPill
 import com.romforge.studio.ui.theme.ForgeColors
 import com.romforge.studio.vm.StudioUiState
@@ -46,6 +49,7 @@ fun LabScreen(
     var thermalPause by rememberSaveable(state.settings.thermalPauseC) { mutableFloatStateOf(state.settings.thermalPauseC) }
     var minRamMb by rememberSaveable(state.settings.minAvailRamMb) { mutableFloatStateOf(state.settings.minAvailRamMb.toFloat()) }
     var swapTarget by rememberSaveable { mutableStateOf("recovery") }
+    var swapSizeGb by rememberSaveable { mutableIntStateOf(16) }
 
     Column(
         modifier = Modifier
@@ -112,19 +116,37 @@ fun LabScreen(
         ForgeCard {
             Text("8 GB Swap & zRAM Planner", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Generates reviewable setup & cleanup scripts for a swapfile so ld.lld and JVM don't trigger OOM killer.",
+                "Pick your build target & swap size to generate reviewable setup & cleanup scripts.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = ForgeColors.TextMuted,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("kernel" to "Kernel (8G)", "recovery" to "TWRP (16G)", "rom" to "AOSP (24G)").forEach { (id, lbl) ->
-                    FilterChip(selected = swapTarget == id, onClick = { swapTarget = id }, label = { Text(lbl) })
+                listOf("kernel" to "Kernel", "recovery" to "TWRP", "rom" to "Full ROM").forEach { (id, lbl) ->
+                    FilterChip(
+                        selected = swapTarget == id,
+                        onClick = {
+                            swapTarget = id
+                            swapSizeGb = when (id) {
+                                "kernel" -> 8
+                                "rom" -> 24
+                                else -> 16
+                            }
+                        },
+                        label = { Text(lbl) },
+                    )
                 }
             }
+            ForgeDropdown(
+                label = "Swapfile Size",
+                items = PresetCatalog.swapSizeOptions,
+                selectedLabel = PresetCatalog.swapSizeOptions.firstOrNull { it.id == swapSizeGb.toString() }?.label ?: "$swapSizeGb GB",
+                itemLabel = { it.label },
+                onSelect = { swapSizeGb = it.id.toIntOrNull() ?: 16 },
+            )
             Button(
-                onClick = { vm.loadSwapPlan(swapTarget) },
+                onClick = { vm.loadSwapPlan(swapTarget, sizeGb = swapSizeGb) },
                 enabled = state.health.online && !state.busyAction,
-            ) { Text("Generate Swap Plan") }
+            ) { Text("Generate Swap Plan (${swapSizeGb}G)") }
 
             state.swapPlan?.let { plan ->
                 Text(
@@ -134,6 +156,30 @@ fun LabScreen(
                 )
                 CodeBlockBox(title = "Setup Script (run with sudo in Ubuntu)", code = plan.setupScript, onCopied = { vm.showBanner(it) })
                 CodeBlockBox(title = "Teardown Script", code = plan.teardownScript, onCopied = { vm.showBanner(it) })
+            }
+        }
+
+        // ADB Device Probe
+        ForgeCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Connected ADB Probe", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(
+                    onClick = { vm.probeAdbDeviceProps() },
+                    enabled = state.health.online && !state.busyAction,
+                ) { Text("Scan ADB") }
+            }
+            if (state.adbDetectedProps.isEmpty()) {
+                Text(
+                    "Tap Scan ADB when a target phone is connected to auto-fill its device preset.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ForgeColors.TextMuted,
+                )
+            } else {
+                val summary = state.adbDetectedProps.entries.joinToString("\n") { "${it.key}=${it.value}" }
+                CodeBlockBox(title = "Detected ADB Props", code = summary, onCopied = { vm.showBanner(it) })
             }
         }
 

@@ -133,6 +133,13 @@ data class GitHubRunItem(
     val headBranch: String,
 )
 
+data class GitHubArtifactItem(
+    val id: Long,
+    val name: String,
+    val sizeBytes: Long,
+    val expired: Boolean,
+)
+
 data class LocalPhoneHardware(
     val device: String,
     val brand: String,

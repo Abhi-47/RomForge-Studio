@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -27,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.romforge.studio.ui.components.CodeBlockBox
 import com.romforge.studio.ui.components.ForgeCard
 import com.romforge.studio.ui.components.MetricBar
+import com.romforge.studio.ui.components.QuickActionTile
 import com.romforge.studio.ui.components.StatusPill
 import com.romforge.studio.ui.theme.ForgeColors
 import com.romforge.studio.vm.ForgeTab
@@ -69,6 +74,47 @@ fun DashboardScreen(
                 label = if (state.health.online) "Engine Online" else "Engine Offline",
                 color = if (state.health.online) ForgeColors.EmeraldOk else ForgeColors.AmberWarn,
             )
+        }
+
+        // Quick-Start 1-Tap Tiles
+        ForgeCard {
+            Text("Quick Actions", style = MaterialTheme.typography.titleMedium)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickActionTile(
+                    title = "Custom ROM",
+                    subtitle = "10 ROMs · Cloud / 8GB",
+                    icon = Icons.Rounded.Build,
+                    accent = ForgeColors.CyanAccent,
+                    onClick = { vm.openPipeline(1) },
+                    modifier = Modifier.weight(1f),
+                )
+                QuickActionTile(
+                    title = "Kernel + KSU",
+                    subtitle = "LLVM · AnyKernel3",
+                    icon = Icons.Rounded.Memory,
+                    accent = ForgeColors.EmeraldOk,
+                    onClick = { vm.openPipeline(0) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickActionTile(
+                    title = "TWRP / Fox",
+                    subtitle = "${state.discoveredTrees.size} tree(s) ready",
+                    icon = Icons.Rounded.Security,
+                    accent = ForgeColors.AmberWarn,
+                    onClick = { vm.openPipeline(2) },
+                    modifier = Modifier.weight(1f),
+                )
+                QuickActionTile(
+                    title = "Swap & Lab",
+                    subtitle = "8GB RAM + CI Cloud",
+                    icon = if (state.health.online) Icons.Rounded.Science else Icons.Rounded.Cloud,
+                    accent = ForgeColors.CyanAccent,
+                    onClick = { vm.selectTab(if (state.health.online) ForgeTab.LAB else ForgeTab.CLOUD) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         // Chroot Engine Bridge Card
@@ -165,11 +211,6 @@ fun DashboardScreen(
         // 8 GB Survival Profile Selector
         ForgeCard {
             Text("8 GB Survival Strategy", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Controls Ninja/Make -j caps, JVM SerialGC heap limit (-Xmx), ThinLTO disable, and RamWatchdog pause thresholds.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = ForgeColors.TextMuted,
-            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),

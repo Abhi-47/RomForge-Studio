@@ -20,7 +20,8 @@ class KernelBuildConfig:
     local_source_dir: str = ""
     arch: str = "arm64"
     use_llvm: bool = True
-    enable_ksu: str = "none"  # none | kernelsu | kernelsu_next
+    compiler_mode: str = "llvm"  # llvm | llvm_gnu | gcc_lld
+    enable_ksu: str = "none"  # none | kernelsu | kernelsu_next | sukisu
     package_anykernel3: bool = True
     anykernel_url: str = "https://github.com/osm0sis/AnyKernel3.git"
     shallow_clone: bool = True
@@ -53,8 +54,13 @@ def build_kernel_plan(cfg: KernelBuildConfig, workspace_root: Path | None = None
     jobs = int(profile["jobs"])
 
     make_flags = [f"O={shlex.quote(str(out_dir))}", f"ARCH={shlex.quote(cfg.arch)}"]
-    if cfg.use_llvm:
+    comp_mode = cfg.compiler_mode if cfg.use_llvm else "gcc_lld"
+    if comp_mode == "llvm":
         make_flags.extend(["LLVM=1", "LLVM_IAS=1"])
+    elif comp_mode == "llvm_gnu":
+        make_flags.extend(["LLVM=1"])
+    elif comp_mode == "gcc_lld":
+        make_flags.extend(["LD=ld.lld"])
     make_prefix = "make " + " ".join(make_flags)
 
     lines = [
@@ -88,12 +94,12 @@ def build_kernel_plan(cfg: KernelBuildConfig, workspace_root: Path | None = None
 
     lines.append('cd "$SRC_DIR"')
 
-    if cfg.enable_ksu in ("kernelsu", "kernelsu_next"):
-        ksu_script = (
-            "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh"
-            if cfg.enable_ksu == "kernelsu"
-            else "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh"
-        )
+    if cfg.enable_ksu in ("kernelsu", "kernelsu_next", "sukisu"):
+        ksu_script = {
+            "kernelsu": "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh",
+            "kernelsu_next": "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh",
+            "sukisu": "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh",
+        }[cfg.enable_ksu]
         lines.extend([
             "",
             f'echo "[STAGE] 2/5 Integrating {cfg.enable_ksu}..."',
@@ -118,7 +124,7 @@ def build_kernel_plan(cfg: KernelBuildConfig, workspace_root: Path | None = None
             'fi',
         ])
 
-    if cfg.enable_ksu in ("kernelsu", "kernelsu_next"):
+    if cfg.enable_ksu in ("kernelsu", "kernelsu_next", "sukisu"):
         lines.extend([
             'if [ -x scripts/config ]; then',
             '  scripts/config --file "$OUT_DIR/.config" -e KSU -e KPROBES -e HAVE_KPROBES -e KPROBE_EVENTS || true',

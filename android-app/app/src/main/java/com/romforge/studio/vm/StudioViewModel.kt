@@ -6,15 +6,19 @@ import androidx.lifecycle.viewModelScope
 import com.romforge.studio.data.AppSettings
 import com.romforge.studio.data.BuildJobInfo
 import com.romforge.studio.data.BuildPlanPreview
+import com.romforge.studio.data.CatalogData
+import com.romforge.studio.data.DevicePreset
 import com.romforge.studio.data.DeviceTreeInfo
 import com.romforge.studio.data.EngineClient
 import com.romforge.studio.data.EngineHealth
+import com.romforge.studio.data.GitHubArtifactItem
 import com.romforge.studio.data.GitHubDirectClient
 import com.romforge.studio.data.GitHubRunItem
 import com.romforge.studio.data.GitHubWorkflowItem
 import com.romforge.studio.data.LocalDeviceProbe
 import com.romforge.studio.data.LocalPhoneHardware
 import com.romforge.studio.data.PreflightReport
+import com.romforge.studio.data.PresetCatalog
 import com.romforge.studio.data.SettingsStore
 import com.romforge.studio.data.SwapPlanResult
 import com.romforge.studio.data.SystemTelemetry
@@ -47,6 +51,11 @@ data class StudioUiState(
     val health: EngineHealth = EngineHealth(),
     val preflight: PreflightReport? = null,
     val swapPlan: SwapPlanResult? = null,
+    val catalog: CatalogData = PresetCatalog.defaults(),
+    val selectedDevice: DevicePreset = PresetCatalog.defaultDevices.first(),
+    val requestedPipelineIndex: Int = 0,
+    val scannedDefconfigs: List<String> = emptyList(),
+    val adbDetectedProps: Map<String, String> = emptyMap(),
     val discoveredTrees: List<DeviceTreeInfo> = emptyList(),
     val inspectedTreeJson: String = "",
     val lastPlanPreview: BuildPlanPreview? = null,
@@ -56,6 +65,7 @@ data class StudioUiState(
     val consoleLines: List<String> = emptyList(),
     val workflows: List<GitHubWorkflowItem> = emptyList(),
     val runs: List<GitHubRunItem> = emptyList(),
+    val runArtifacts: Map<Long, List<GitHubArtifactItem>> = emptyMap(),
     val workflowYamlPreview: String = "",
     val sshTestResult: String = "",
     val busyAction: Boolean = false,
@@ -86,6 +96,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun selectTab(tab: ForgeTab) {
         _state.update { it.copy(activeTab = tab) }
+    }
+
+    fun openPipeline(index: Int) {
+        _state.update { it.copy(activeTab = ForgeTab.PIPELINES, requestedPipelineIndex = index) }
+    }
+
+    fun selectDevicePreset(preset: DevicePreset) {
+        _state.update { it.copy(selectedDevice = preset, bannerMessage = "Selected device: ${preset.label}") }
     }
 
     fun showBanner(message: String) {
@@ -119,6 +137,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             withContext(Dispatchers.IO) {
                 engine.fetchPreflight(cfg).onSuccess { pf ->
                     _state.update { it.copy(preflight = pf) }
+                }
+                engine.fetchCatalog(cfg).onSuccess { cat ->
+                    _state.update { it.copy(catalog = cat) }
                 }
                 engine.discoverTrees(cfg).onSuccess { trees ->
                     _state.update { it.copy(discoveredTrees = trees) }
@@ -390,6 +411,84 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             if (res.isSuccess) {
                 delay(1500)
                 refreshGitHubActions()
+            }
+        }
+    }
+
+    fun loadRunArtifacts(runId: Long) {
+        val cfg = _state.value.settings
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { github.listArtifacts(cfg.githubOwnerRepo, runId, cfg.githubToken) }
+            res.onSuccess { items ->
+                _state.update { s ->
+                    s.copy(
+                        runArtifacts = s.runArtifacts + (runId to items),
+                        bannerMessage = if (items.isEmpty()) "No artifacts uploaded for run #$runId" else "Loaded ${items.size} artifact(s)",
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(bannerMessage = err.message ?: "Artifact fetch failed") }
+            }
+        }
+    }
+
+    fun scanKernelDefconfigs(localSourceDir: String) {
+        val cfg = _state.value.settings
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            val res = withContext(Dispatchers.IO) { engine.scanDefconfigs(cfg, localSourceDir) }
+            res.onSuccess { list ->
+                _state.update {
+                    it.copy(
+                        busyAction = false,
+                        scannedDefconfigs = list,
+                        bannerMessage = if (list.isEmpty()) "No defconfigs found under arch/arm64/configs" else "Found ${list.size} defconfigs",
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(busyAction = false, bannerMessage = err.message ?: "Scan failed") }
+            }
+        }
+    }
+
+    fun probeAdbDeviceProps() {
+        val cfg = _state.value.settings
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            val res = withContext(Dispatchers.IO) { engine.probeAdbProps(cfg) }
+            res.onSuccess { props ->
+                val dev = props["ro.product.device"].orEmpty()
+                val brand = props["ro.product.brand"].orEmpty()
+                val model = props["ro.product.model"].orEmpty()
+                val platform = props["ro.board.platform"].orEmpty()
+                val ab = props["ro.boot.slot_suffix"].orEmpty().isNotBlank()
+                val vab = props["ro.virtual_ab.enabled"] == "true"
+                val dyn = props["ro.boot.dynamic_partitions"] == "true"
+                val preset = DevicePreset(
+                    id = "adb_${dev.ifBlank { "device" }}",
+                    label = "ADB: ${model.ifBlank { dev }} ($dev)",
+                    codename = dev.ifBlank { "device" },
+                    brand = brand.ifBlank { "generic" },
+                    manufacturer = props["ro.product.manufacturer"] ?: brand.ifBlank { "generic" },
+                    model = model.ifBlank { dev },
+                    platform = platform.ifBlank { "generic" },
+                    abPartitions = ab,
+                    virtualAb = vab,
+                    dynamicPartitions = dyn,
+                    bootHeaderVersion = 4,
+                    shippingApiLevel = props["ro.product.first_api_level"]?.toIntOrNull() ?: 34,
+                    defaultDefconfig = "gki_defconfig",
+                )
+                _state.update {
+                    it.copy(
+                        busyAction = false,
+                        adbDetectedProps = props,
+                        selectedDevice = preset,
+                        bannerMessage = "Loaded ADB device: ${preset.label}",
+                    )
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(busyAction = false, bannerMessage = err.message ?: "ADB probe failed") }
             }
         }
     }

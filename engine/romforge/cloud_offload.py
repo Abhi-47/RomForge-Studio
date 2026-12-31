@@ -88,6 +88,11 @@ def get_run_jobs(owner_repo: str, run_id: int, token: str) -> dict[str, object]:
     return {"ok": 200 <= code < 300, "status_code": code, "data": data}
 
 
+def list_artifacts(owner_repo: str, run_id: int, token: str) -> dict[str, object]:
+    code, data = _github_request("GET", f"/repos/{owner_repo}/actions/runs/{run_id}/artifacts", token)
+    return {"ok": 200 <= code < 300, "status_code": code, "data": data}
+
+
 def render_custom_rom_workflow_yaml(
     codename: str,
     rom_manifest: str,

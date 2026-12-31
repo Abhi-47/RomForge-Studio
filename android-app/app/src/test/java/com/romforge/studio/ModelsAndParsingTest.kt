@@ -2,6 +2,7 @@ package com.romforge.studio
 
 import com.romforge.studio.data.AppSettings
 import com.romforge.studio.data.JsonParsers
+import com.romforge.studio.data.PresetCatalog
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -54,5 +55,28 @@ class ModelsAndParsingTest {
         assertEquals("rom", plan.pipeline)
         assertFalse(plan.feasibility.canProceedLocal)
         assertTrue(plan.feasibility.summary.contains("swap"))
+    }
+
+    @Test
+    fun parsesCatalogPresetsSafely() {
+        val defaults = PresetCatalog.defaults()
+        assertTrue(defaults.roms.size >= 10)
+        assertTrue(defaults.recoveries.size >= 6)
+        assertTrue(defaults.devices.any { it.codename == "eqe" })
+
+        val serverJson = JSONObject()
+            .put("roms", JSONArray().put(
+                JSONObject()
+                    .put("id", "lineage-22.1")
+                    .put("label", "LineageOS 22.1")
+                    .put("manifest_url", "https://github.com/LineageOS/android.git")
+                    .put("branch", "lineage-22.1")
+                    .put("lunch_prefix", "lineage")
+                    .put("target", "bacon"),
+            ))
+        val parsed = PresetCatalog.parseServerCatalog(serverJson)
+        assertEquals(1, parsed.roms.size)
+        assertEquals("lineage-22.1", parsed.roms.first().id)
+        assertEquals(defaults.recoveries.size, parsed.recoveries.size)
     }
 }

@@ -96,6 +96,25 @@ class GitHubDirectClient {
         if (code !in 200..299) error(parseError(code, text))
     }
 
+    fun listArtifacts(ownerRepo: String, runId: Long, token: String): Result<List<GitHubArtifactItem>> = runCatching {
+        val (code, text) = request("GET", "/repos/$ownerRepo/actions/runs/$runId/artifacts", token)
+        if (code !in 200..299) error(parseError(code, text))
+        val arr = JSONObject(text).optJSONArray("artifacts") ?: JSONArray()
+        buildList {
+            for (i in 0 until arr.length()) {
+                val a = arr.optJSONObject(i) ?: continue
+                add(
+                    GitHubArtifactItem(
+                        id = a.optLong("id"),
+                        name = a.optString("name"),
+                        sizeBytes = a.optLong("size_in_bytes"),
+                        expired = a.optBoolean("expired", false),
+                    )
+                )
+            }
+        }
+    }
+
     private fun parseError(code: Int, text: String): String {
         val msg = runCatching { JSONObject(text).optString("message") }.getOrNull()
         return msg?.takeIf { it.isNotBlank() } ?: "GitHub HTTP $code"
