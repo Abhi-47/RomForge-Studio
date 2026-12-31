@@ -43,13 +43,18 @@ class PipelinesAndServerTests(unittest.TestCase):
             self.assertIn("repo init --depth=1", rplan["script"])
             self.assertIn("set +euo pipefail", rplan["script"])
 
-            eqe_dir = Path("/home/ubuntu/logs/twrp_device_motorola_eqe")
-            if eqe_dir.exists():
-                rec_plan = build_recovery_plan(
-                    RecoveryBuildConfig(device_tree_path=str(eqe_dir), mode="preflight_only"),
-                    workspace_root=ws,
-                )
-                self.assertIn("test_tree.py", rec_plan["script"])
+            tree_dir = ws / "twrp_device_demo"
+            (tree_dir / "scripts").mkdir(parents=True)
+            (tree_dir / "BoardConfig.mk").write_text("TARGET_ARCH := arm64\n", encoding="utf-8")
+            (tree_dir / "AndroidProducts.mk").write_text("PRODUCT_MAKEFILES := $(LOCAL_DIR)/twrp_eqe.mk\n", encoding="utf-8")
+            (tree_dir / "twrp_eqe.mk").write_text("PRODUCT_DEVICE := eqe\nPRODUCT_NAME := twrp_eqe\n", encoding="utf-8")
+            (tree_dir / "scripts" / "test_tree.py").write_text("print('tree ok')\n", encoding="utf-8")
+
+            rec_plan = build_recovery_plan(
+                RecoveryBuildConfig(device_tree_path=str(tree_dir), mode="preflight_only"),
+                workspace_root=ws,
+            )
+            self.assertIn("test_tree.py", rec_plan["script"])
 
     def test_ram_watchdog_pause_and_resume(self) -> None:
         proc = subprocess.Popen(["sleep", "5"], start_new_session=True)

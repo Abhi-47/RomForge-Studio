@@ -108,30 +108,39 @@ def inspect_local_tree(tree_path: str | Path) -> dict[str, object]:
 
 def discover_device_trees(search_roots: list[Path] | None = None) -> list[dict[str, object]]:
     """Find Android/TWRP device tree directories in known workspace locations."""
+    repo_parent = Path(__file__).resolve().parents[3]
     roots = search_roots or [
-        Path("/home/ubuntu/logs"),
+        repo_parent,
+        Path.home() / "logs",
         Path.home() / "romforge-workspaces",
     ]
     found: list[dict[str, object]] = []
     seen: set[str] = set()
     for base in roots:
-        if not base.exists():
+        try:
+            if not base.exists() or not base.is_dir():
+                continue
+            children = sorted(base.iterdir())
+        except OSError:
             continue
-        for child in sorted(base.iterdir()):
-            if not child.is_dir():
+        for child in children:
+            try:
+                if not child.is_dir():
+                    continue
+                resolved = str(child.resolve())
+                if resolved in seen:
+                    continue
+                if (child / "BoardConfig.mk").exists() or (child / "AndroidProducts.mk").exists():
+                    seen.add(resolved)
+                    found.append(inspect_local_tree(child))
+                elif (child / "device").is_dir():
+                    for board in child.glob("device/*/*/BoardConfig.mk"):
+                        tree_dir = str(board.parent.resolve())
+                        if tree_dir not in seen:
+                            seen.add(tree_dir)
+                            found.append(inspect_local_tree(board.parent))
+            except OSError:
                 continue
-            resolved = str(child.resolve())
-            if resolved in seen:
-                continue
-            if (child / "BoardConfig.mk").exists() or (child / "AndroidProducts.mk").exists():
-                seen.add(resolved)
-                found.append(inspect_local_tree(child))
-            elif (child / "device").is_dir():
-                for board in child.glob("device/*/*/BoardConfig.mk"):
-                    tree_dir = str(board.parent.resolve())
-                    if tree_dir not in seen:
-                        seen.add(tree_dir)
-                        found.append(inspect_local_tree(board.parent))
     return found
 
 
