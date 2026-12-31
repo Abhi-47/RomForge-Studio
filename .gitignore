@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+*.log
+.romforge-token
+android-app/.gradle/
+android-app/local.properties
+android-app/app/build/
+android-app/build/
+dist/
