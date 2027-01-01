@@ -27,6 +27,7 @@ from .cloud_offload import (
     list_runs,
     list_workflows,
     render_custom_rom_workflow_yaml,
+    render_kernel_workflow_yaml,
     test_ssh_connection,
 )
 from .config import (
@@ -478,14 +479,26 @@ class RomForgeHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/cloud/github/template":
+            kind = str(body.get("kind", "rom"))
+            codename = str(body.get("codename", "eqe"))
+            if kind == "kernel":
+                yaml_text = render_kernel_workflow_yaml(
+                    codename=codename,
+                    kernel_repo=str(body.get("kernel_repo", "https://android.googlesource.com/kernel/common")),
+                    kernel_branch=str(body.get("kernel_branch", "android14-6.1")),
+                    defconfig=str(body.get("defconfig", "gki_defconfig")),
+                    enable_ksu=str(body.get("enable_ksu", "kernelsu_next")),
+                )
+                self._send_json(HTTPStatus.OK, {"filename": f"build-kernel-{codename}.yml", "yaml": yaml_text})
+                return
             yaml_text = render_custom_rom_workflow_yaml(
-                codename=str(body.get("codename", "eqe")),
+                codename=codename,
                 rom_manifest=str(body.get("manifest_url", "https://github.com/LineageOS/android.git")),
                 rom_branch=str(body.get("branch", "lineage-22.1")),
                 lunch_target=str(body.get("lunch_target", "lineage_eqe-userdebug")),
                 make_target=str(body.get("make_target", "bacon")),
             )
-            self._send_json(HTTPStatus.OK, {"filename": f"build-rom-{body.get('codename', 'eqe')}.yml", "yaml": yaml_text})
+            self._send_json(HTTPStatus.OK, {"filename": f"build-rom-{codename}.yml", "yaml": yaml_text})
             return
 
         if path == "/api/cloud/ssh/test":

@@ -191,6 +191,81 @@ jobs:
 """
 
 
+def render_kernel_workflow_yaml(
+    codename: str,
+    kernel_repo: str,
+    kernel_branch: str,
+    defconfig: str,
+    enable_ksu: str = "kernelsu_next",
+) -> str:
+    """Generate a ready-to-run GitHub Actions Kernel + KernelSU + AnyKernel3 workflow."""
+    return f"""name: Build Kernel ({codename})
+
+on:
+  workflow_dispatch:
+    inputs:
+      codename:
+        required: true
+        default: '{codename}'
+      kernel_repo:
+        required: true
+        default: '{kernel_repo}'
+      kernel_branch:
+        required: true
+        default: '{kernel_branch}'
+      defconfig:
+        required: true
+        default: '{defconfig}'
+      enable_ksu:
+        required: true
+        default: '{enable_ksu}'
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install Clang/LLVM kernel build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bc bison build-essential clang cpio flex git libelf-dev libssl-dev lld llvm lz4 python3 zip zlib1g-dev
+
+      - name: Clone kernel & integrate KernelSU
+        run: |
+          git clone --depth=1 -b "${{{{ inputs.kernel_branch }}}}" "${{{{ inputs.kernel_repo }}}}" kernel_src
+          cd kernel_src
+          if [ "${{{{ inputs.enable_ksu }}}}" = "kernelsu" ]; then
+            curl -LSs https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh | bash -s -
+          elif [ "${{{{ inputs.enable_ksu }}}}" = "kernelsu_next" ]; then
+            curl -LSs https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh | bash -s -
+          elif [ "${{{{ inputs.enable_ksu }}}}" = "sukisu" ]; then
+            curl -LSs https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh | bash -s -
+          fi
+
+      - name: Compile Kernel + AnyKernel3 ZIP
+        run: |
+          cd kernel_src
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 "${{{{ inputs.defconfig }}}}"
+          if [ "${{{{ inputs.enable_ksu }}}}" != "none" ] && [ -x scripts/config ]; then
+            scripts/config --file out/.config -e KSU -e KPROBES -e HAVE_KPROBES -e KPROBE_EVENTS || true
+            make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          fi
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$(nproc)"
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ../ak3
+          sed -i "s/^do.devicecheck=.*/do.devicecheck=0/" ../ak3/anykernel.sh || true
+          sed -i "s|^BLOCK=.*|BLOCK=auto;|" ../ak3/anykernel.sh || true
+          sed -i "s|^IS_SLOT_DEVICE=.*|IS_SLOT_DEVICE=auto;|" ../ak3/anykernel.sh || true
+          cp out/arch/arm64/boot/Image* ../ak3/
+          [ -f out/arch/arm64/boot/dtbo.img ] && cp out/arch/arm64/boot/dtbo.img ../ak3/ || true
+          mkdir -p ../dist
+          (cd ../ak3 && zip -r9 "../dist/RomForge-Kernel-${{{{ inputs.codename }}}}.zip" . -x ".git/*" "README.md" "*placeholder")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RomForge-Kernel-${{{{ inputs.codename }}}}
+          path: dist/*.zip
+"""
+
+
 def test_ssh_connection(host: str, user: str, port: int = 22) -> dict[str, object]:
     ssh_bin = shutil.which("ssh")
     if not ssh_bin:

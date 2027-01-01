@@ -204,6 +204,37 @@ KERNEL_DEFCONFIG_PRESETS: list[dict[str, str]] = [
     {"id": "defconfig", "label": "Standard arm64 defconfig"},
 ]
 
+KERNEL_SOURCE_PRESETS: list[dict[str, str]] = [
+    {
+        "id": "aosp_gki_6_1",
+        "label": "AOSP Common GKI 6.1 (android14-6.1)",
+        "repo_url": "https://android.googlesource.com/kernel/common",
+        "branch": "android14-6.1",
+        "defconfig": "gki_defconfig",
+    },
+    {
+        "id": "aosp_gki_5_15",
+        "label": "AOSP Common GKI 5.15 (android13-5.15)",
+        "repo_url": "https://android.googlesource.com/kernel/common",
+        "branch": "android13-5.15",
+        "defconfig": "gki_defconfig",
+    },
+    {
+        "id": "aosp_gki_6_6",
+        "label": "AOSP Common GKI 6.6 (android15-6.6)",
+        "repo_url": "https://android.googlesource.com/kernel/common",
+        "branch": "android15-6.6",
+        "defconfig": "gki_defconfig",
+    },
+    {
+        "id": "custom_kernel",
+        "label": "Custom Git Repo / Local Path",
+        "repo_url": "",
+        "branch": "main",
+        "defconfig": "gki_defconfig",
+    },
+]
+
 COMPILER_OPTIONS: list[dict[str, str]] = [
     {"id": "llvm", "label": "Clang + LLD (LLVM=1 LLVM_IAS=1)"},
     {"id": "llvm_gnu", "label": "Clang + GNU Binutils (LLVM=1)"},
@@ -252,6 +283,7 @@ def get_full_catalog(discovered_trees: list[dict[str, object]] | None = None) ->
         "recoveries": RECOVERY_CATALOG,
         "ksu_options": KSU_OPTIONS,
         "defconfig_presets": KERNEL_DEFCONFIG_PRESETS,
+        "kernel_sources": KERNEL_SOURCE_PRESETS,
         "compiler_options": COMPILER_OPTIONS,
         "rom_targets": ROM_TARGETS,
         "build_variants": BUILD_VARIANTS,

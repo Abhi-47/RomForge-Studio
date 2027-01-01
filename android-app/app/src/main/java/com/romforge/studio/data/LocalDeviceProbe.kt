@@ -110,4 +110,65 @@ class LocalDeviceProbe(private val context: Context) {
             -1 to (exc.message ?: "Failed to execute shell command")
         }
     }
+
+    /**
+     * Auto-discovers the Ubuntu chroot rootfs across /proc/*/root and /data so root pairing
+     * works regardless of where the chroot directory is mounted on the phone.
+     */
+    fun smartStartAndPairChroot(customStartCmd: String, customTokenCmd: String): Pair<Boolean, String> {
+        val autoDiscoverScript = """
+            su -c '
+              CTL="/home/ubuntu/logs/romforge/engine/romforge_ctl.sh"
+              TOK="/home/ubuntu/.config/romforge/daemon.token"
+              if [ -x "${'$'}CTL" ]; then
+                su - ubuntu -c "${'$'}CTL start" >/dev/null 2>&1 || sh "${'$'}CTL" start >/dev/null 2>&1
+                cat "${'$'}TOK" 2>/dev/null && exit 0
+              fi
+              ROOTFS=""
+              for p in /proc/[0-9]*/root; do
+                if [ -x "${'$'}p${'$'}CTL" ]; then
+                  ROOTFS="${'$'}(readlink -f "${'$'}p" 2>/dev/null || echo "${'$'}p")"
+                  break
+                fi
+              done
+              if [ -z "${'$'}ROOTFS" ]; then
+                FOUND="${'$'}(find /data -maxdepth 5 -path "*/home/ubuntu/logs/romforge/engine/romforge_ctl.sh" 2>/dev/null | head -n 1)"
+                if [ -n "${'$'}FOUND" ]; then
+                  ROOTFS="${'$'}{FOUND%/home/ubuntu/logs/romforge/engine/romforge_ctl.sh}"
+                fi
+              fi
+              if [ -z "${'$'}ROOTFS" ]; then
+                echo "ERR: Could not locate Ubuntu chroot rootfs under /proc or /data"
+                exit 2
+              fi
+              if [ ! -e "${'$'}ROOTFS/proc/1" ]; then
+                mount -t proc proc "${'$'}ROOTFS/proc" 2>/dev/null || true
+                mount -t sysfs sysfs "${'$'}ROOTFS/sys" 2>/dev/null || true
+                mount --bind /dev "${'$'}ROOTFS/dev" 2>/dev/null || true
+              fi
+              chroot "${'$'}ROOTFS" /bin/su - ubuntu -c "${'$'}CTL start" >&2
+              cat "${'$'}ROOTFS${'$'}TOK" 2>/dev/null
+            '
+        """.trimIndent()
+
+        // Try user's explicit custom command first only if they changed it from the old default
+        val isLegacyDefault = customStartCmd.trim() == "su -c '/home/ubuntu/logs/romforge/engine/romforge_ctl.sh start'"
+        if (!isLegacyDefault && customStartCmd.isNotBlank()) {
+            val (c1, o1) = runShellCommand(customStartCmd)
+            if (c1 == 0 && customTokenCmd.isNotBlank()) {
+                val (c2, o2) = runShellCommand(customTokenCmd)
+                val tok = o2.lineSequence().firstOrNull()?.trim().orEmpty()
+                if (c2 == 0 && tok.length >= 20) return true to tok
+            }
+            return false to "Custom start exited $c1: $o1"
+        }
+
+        val (code, out) = runShellCommand(autoDiscoverScript)
+        val token = out.lineSequence().lastOrNull { it.trim().length >= 20 && !it.contains(" ") }?.trim().orEmpty()
+        return if (code == 0 && token.length >= 20) {
+            true to token
+        } else {
+            false to out.ifBlank { "Exit $code (check root grant or start manually in Ubuntu)" }
+        }
+    }
 }

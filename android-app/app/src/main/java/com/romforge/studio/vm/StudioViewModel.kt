@@ -17,6 +17,7 @@ import com.romforge.studio.data.GitHubRunItem
 import com.romforge.studio.data.GitHubWorkflowItem
 import com.romforge.studio.data.LocalDeviceProbe
 import com.romforge.studio.data.LocalPhoneHardware
+import com.romforge.studio.data.LocalPlanGenerator
 import com.romforge.studio.data.PreflightReport
 import com.romforge.studio.data.PresetCatalog
 import com.romforge.studio.data.SettingsStore
@@ -66,6 +67,7 @@ data class StudioUiState(
     val workflows: List<GitHubWorkflowItem> = emptyList(),
     val runs: List<GitHubRunItem> = emptyList(),
     val runArtifacts: Map<Long, List<GitHubArtifactItem>> = emptyMap(),
+    val cloudDispatchInputs: String = "",
     val workflowYamlPreview: String = "",
     val sshTestResult: String = "",
     val busyAction: Boolean = false,
@@ -180,59 +182,72 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val cfg = _state.value.settings
         viewModelScope.launch {
             _state.update { it.copy(busyAction = true) }
-            val resultMsg = withContext(Dispatchers.IO) {
-                val (code, out) = probe.runShellCommand(cfg.chrootStartCmd)
-                if (code != 0) {
-                    "Start command exited $code: $out"
-                } else {
-                    val (tCode, tokenOut) = probe.runShellCommand(cfg.tokenReadCmd)
-                    val cleanToken = tokenOut.lineSequence().firstOrNull()?.trim().orEmpty()
-                    if (tCode == 0 && cleanToken.length >= 20) {
-                        val updated = cfg.copy(daemonToken = cleanToken)
-                        store.save(updated)
-                        _state.update { it.copy(settings = updated) }
-                        "Engine started & paired automatically"
-                    } else {
-                        "Engine started ($out). Paste daemon token in Lab to pair."
-                    }
-                }
+            val (ok, detail) = withContext(Dispatchers.IO) {
+                probe.smartStartAndPairChroot(cfg.chrootStartCmd, cfg.tokenReadCmd)
             }
-            _state.update { it.copy(busyAction = false, bannerMessage = resultMsg) }
-            refreshAll()
-        }
-    }
-
-    fun pairTokenViaRoot() {
-        val cfg = _state.value.settings
-        viewModelScope.launch {
-            _state.update { it.copy(busyAction = true) }
-            val msg = withContext(Dispatchers.IO) {
-                val (code, out) = probe.runShellCommand(cfg.tokenReadCmd)
-                val token = out.lineSequence().firstOrNull()?.trim().orEmpty()
-                if (code == 0 && token.length >= 20) {
-                    val updated = cfg.copy(daemonToken = token)
-                    store.save(updated)
-                    _state.update { it.copy(settings = updated) }
-                    "Token paired from Ubuntu chroot"
-                } else {
-                    "Could not read token (exit $code): $out"
-                }
+            val msg = if (ok) {
+                val updated = cfg.copy(daemonToken = detail)
+                store.save(updated)
+                _state.update { it.copy(settings = updated) }
+                "Ubuntu engine started & paired automatically"
+            } else {
+                detail
             }
             _state.update { it.copy(busyAction = false, bannerMessage = msg) }
             refreshAll()
         }
     }
 
+    fun pairTokenViaRoot() = launchEngineAndPairViaRoot()
+
     fun loadSwapPlan(targetKind: String, sizeGb: Int? = null) {
         val cfg = _state.value.settings
+        val sGb = sizeGb ?: when (targetKind) {
+            "kernel" -> 8
+            "rom" -> 24
+            else -> 16
+        }
+        if (!_state.value.health.online || cfg.daemonToken.isBlank()) {
+            _state.update {
+                it.copy(
+                    swapPlan = LocalPlanGenerator.buildSwapOffline(sGb),
+                    bannerMessage = "Generated ${sGb}G swap script (offline)",
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(busyAction = true) }
-            val res = withContext(Dispatchers.IO) { engine.fetchSwapPlan(cfg, targetKind, sizeGb) }
+            val res = withContext(Dispatchers.IO) { engine.fetchSwapPlan(cfg, targetKind, sGb) }
             res.onSuccess { plan ->
                 _state.update { it.copy(busyAction = false, swapPlan = plan) }
-            }.onFailure { err ->
-                _state.update { it.copy(busyAction = false, bannerMessage = err.message ?: "Swap plan error") }
+            }.onFailure {
+                _state.update {
+                    it.copy(
+                        busyAction = false,
+                        swapPlan = LocalPlanGenerator.buildSwapOffline(sGb),
+                        bannerMessage = "Generated ${sGb}G swap script (offline fallback)",
+                    )
+                }
             }
+        }
+    }
+
+    fun showOfflinePlan(plan: BuildPlanPreview) {
+        _state.update {
+            it.copy(
+                lastPlanPreview = plan,
+                bannerMessage = "Offline dry-run plan ready",
+            )
+        }
+    }
+
+    fun showOfflineTree(bundle: TreeBundleResult) {
+        _state.update {
+            it.copy(
+                generatedTreeBundle = bundle,
+                bannerMessage = "Generated ${bundle.files.size} device tree files (${bundle.lunchTarget})",
+            )
         }
     }
 
@@ -265,6 +280,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun generateDeviceTree(payload: JSONObject) {
         val cfg = _state.value.settings
+        if (!_state.value.health.online || cfg.daemonToken.isBlank()) {
+            showOfflineTree(
+                LocalPlanGenerator.buildTreeOffline(
+                    codename = payload.optString("codename"),
+                    brand = payload.optString("brand"),
+                    model = payload.optString("model"),
+                    platform = payload.optString("platform"),
+                    headerVer = payload.optInt("boot_header_version", 4),
+                    prefix = payload.optString("rom_prefix", "lineage"),
+                )
+            )
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(busyAction = true) }
             val res = withContext(Dispatchers.IO) { engine.generateDeviceTree(cfg, payload) }
@@ -493,26 +521,103 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun generateWorkflowYaml(codename: String, manifestUrl: String, branch: String, lunch: String) {
+    fun generateWorkflowYaml(codename: String, manifestUrl: String, branch: String, lunch: String, target: String = "bacon") {
+        val inputsText = "codename=$codename\nmanifest_url=$manifestUrl\nmanifest_branch=$branch\nlunch_target=$lunch\nmake_target=$target"
         val cfg = _state.value.settings
+        if (!_state.value.health.online || cfg.daemonToken.isBlank()) {
+            _state.update {
+                it.copy(
+                    workflowYamlPreview = LocalPlanGenerator.renderRomWorkflowYaml(codename, manifestUrl, branch, lunch, target),
+                    cloudDispatchInputs = inputsText,
+                    activeTab = ForgeTab.CLOUD,
+                    bannerMessage = "ROM workflow YAML & dispatch inputs ready in Cloud tab",
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             val payload = JSONObject()
+                .put("kind", "rom")
                 .put("codename", codename)
                 .put("manifest_url", manifestUrl)
                 .put("branch", branch)
                 .put("lunch_target", lunch)
+                .put("make_target", target)
             val res = withContext(Dispatchers.IO) { engine.renderWorkflowYaml(cfg, payload) }
             res.onSuccess { yaml ->
                 _state.update {
                     it.copy(
                         workflowYamlPreview = yaml,
+                        cloudDispatchInputs = inputsText,
                         activeTab = ForgeTab.CLOUD,
-                        bannerMessage = "Generated workflow YAML",
+                        bannerMessage = "ROM workflow YAML & inputs ready in Cloud tab",
                     )
                 }
-            }.onFailure { err ->
-                _state.update { it.copy(bannerMessage = err.message ?: "Connect Ubuntu engine to render YAML") }
+            }.onFailure {
+                _state.update {
+                    it.copy(
+                        workflowYamlPreview = LocalPlanGenerator.renderRomWorkflowYaml(codename, manifestUrl, branch, lunch, target),
+                        cloudDispatchInputs = inputsText,
+                        activeTab = ForgeTab.CLOUD,
+                        bannerMessage = "ROM workflow YAML ready (offline)",
+                    )
+                }
             }
+        }
+    }
+
+    fun generateKernelWorkflowYaml(codename: String, repoUrl: String, branch: String, defconfig: String, enableKsu: String) {
+        val inputsText = "codename=$codename\nkernel_repo=$repoUrl\nkernel_branch=$branch\ndefconfig=$defconfig\nenable_ksu=$enableKsu"
+        val cfg = _state.value.settings
+        if (!_state.value.health.online || cfg.daemonToken.isBlank()) {
+            _state.update {
+                it.copy(
+                    workflowYamlPreview = LocalPlanGenerator.renderKernelWorkflowYaml(codename, repoUrl, branch, defconfig, enableKsu),
+                    cloudDispatchInputs = inputsText,
+                    activeTab = ForgeTab.CLOUD,
+                    bannerMessage = "Kernel workflow YAML & dispatch inputs ready in Cloud tab",
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val payload = JSONObject()
+                .put("kind", "kernel")
+                .put("codename", codename)
+                .put("kernel_repo", repoUrl)
+                .put("kernel_branch", branch)
+                .put("defconfig", defconfig)
+                .put("enable_ksu", enableKsu)
+            val res = withContext(Dispatchers.IO) { engine.renderWorkflowYaml(cfg, payload) }
+            res.onSuccess { yaml ->
+                _state.update {
+                    it.copy(
+                        workflowYamlPreview = yaml,
+                        cloudDispatchInputs = inputsText,
+                        activeTab = ForgeTab.CLOUD,
+                        bannerMessage = "Kernel workflow YAML & inputs ready in Cloud tab",
+                    )
+                }
+            }.onFailure {
+                _state.update {
+                    it.copy(
+                        workflowYamlPreview = LocalPlanGenerator.renderKernelWorkflowYaml(codename, repoUrl, branch, defconfig, enableKsu),
+                        cloudDispatchInputs = inputsText,
+                        activeTab = ForgeTab.CLOUD,
+                        bannerMessage = "Kernel workflow YAML ready (offline)",
+                    )
+                }
+            }
+        }
+    }
+
+    fun openCloudForWorkflow(inputsText: String = "", banner: String = "Ready to dispatch in Cloud tab") {
+        _state.update {
+            it.copy(
+                cloudDispatchInputs = inputsText.ifBlank { it.cloudDispatchInputs },
+                activeTab = ForgeTab.CLOUD,
+                bannerMessage = banner,
+            )
         }
     }
 

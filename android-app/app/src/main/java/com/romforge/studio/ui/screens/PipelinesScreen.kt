@@ -29,7 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.romforge.studio.data.DevicePreset
-import com.romforge.studio.data.PresetCatalog
+import com.romforge.studio.data.LocalPlanGenerator
 import com.romforge.studio.data.SelectOption
 import com.romforge.studio.ui.components.CodeBlockBox
 import com.romforge.studio.ui.components.ForgeCard
@@ -47,6 +47,7 @@ fun PipelinesScreen(
     vm: StudioViewModel,
 ) {
     val catalog = state.catalog
+    val engineReady = state.health.online && state.settings.daemonToken.isNotBlank()
     var modeIdx by rememberSaveable { mutableIntStateOf(state.requestedPipelineIndex) }
     LaunchedEffect(state.requestedPipelineIndex) {
         modeIdx = state.requestedPipelineIndex
@@ -54,7 +55,6 @@ fun PipelinesScreen(
 
     val pipelineLabels = listOf("Kernel + KSU", "Custom ROM", "TWRP / Fox", "Tree Wizard")
 
-    // Device picker options (catalog devices + current phone)
     val thisPhonePreset = state.hardware?.let { hw ->
         DevicePreset(
             id = "this_phone",
@@ -81,14 +81,16 @@ fun PipelinesScreen(
 
     // Kernel inputs
     var kCodename by rememberSaveable { mutableStateOf(state.selectedDevice.codename) }
-    var kDefconfig by rememberSaveable { mutableStateOf(state.selectedDevice.defaultDefconfig) }
+    var kSourceId by rememberSaveable { mutableStateOf(catalog.kernelSources.first().id) }
+    var kRepo by rememberSaveable { mutableStateOf(catalog.kernelSources.first().repoUrl) }
+    var kBranch by rememberSaveable { mutableStateOf(catalog.kernelSources.first().branch) }
+    var kDefconfig by rememberSaveable { mutableStateOf(catalog.kernelSources.first().defconfig) }
     var ksuMode by rememberSaveable { mutableStateOf("kernelsu_next") }
     var compilerMode by rememberSaveable { mutableStateOf("llvm") }
+    var kExecMode by rememberSaveable { mutableStateOf(if (engineReady) "local_8gb" else "cloud_github") }
     var kAnyKernel by rememberSaveable { mutableStateOf(true) }
     var kThinLtoDisable by rememberSaveable { mutableStateOf(true) }
     var kAdvanced by rememberSaveable { mutableStateOf(false) }
-    var kRepo by rememberSaveable { mutableStateOf("") }
-    var kBranch by rememberSaveable { mutableStateOf("main") }
     var kLocalDir by rememberSaveable { mutableStateOf("") }
 
     // Custom ROM inputs
@@ -108,7 +110,7 @@ fun PipelinesScreen(
         mutableStateOf(state.discoveredTrees.firstOrNull()?.path ?: "/home/ubuntu/logs/twrp_device_motorola_eqe")
     }
     var recFlavorId by rememberSaveable { mutableStateOf(catalog.recoveries.first().id) }
-    var recMode by rememberSaveable { mutableStateOf("preflight_only") }
+    var recMode by rememberSaveable { mutableStateOf(if (engineReady) "preflight_only" else "github_actions") }
 
     // Device Tree Scaffolder inputs
     var tCodename by rememberSaveable { mutableStateOf(state.selectedDevice.codename) }
@@ -122,7 +124,9 @@ fun PipelinesScreen(
     fun applyDevicePreset(dev: DevicePreset) {
         vm.selectDevicePreset(dev)
         kCodename = dev.codename
-        kDefconfig = dev.defaultDefconfig
+        if (kSourceId == "custom_kernel") {
+            kDefconfig = dev.defaultDefconfig
+        }
         rCodename = dev.codename
         tCodename = dev.codename
         tBrand = dev.brand
@@ -133,6 +137,7 @@ fun PipelinesScreen(
 
     val selectedRom = catalog.roms.firstOrNull { it.id == rFlavorId } ?: catalog.roms.first()
     val selectedRecovery = catalog.recoveries.firstOrNull { it.id == recFlavorId } ?: catalog.recoveries.first()
+    val selectedKernelSource = catalog.kernelSources.firstOrNull { it.id == kSourceId } ?: catalog.kernelSources.first()
 
     val defconfigOptions = buildList {
         state.scannedDefconfigs.forEach { d -> add(SelectOption(d, "Scanned: $d")) }
@@ -150,13 +155,22 @@ fun PipelinesScreen(
     ) {
         Text("Build Pipelines", style = MaterialTheme.typography.headlineSmall)
 
-        if (!state.health.online) {
+        if (!engineReady) {
             ForgeCard(borderColor = ForgeColors.AmberWarn.copy(alpha = 0.5f)) {
                 Text(
-                    "Ubuntu chroot daemon is offline — start it from Forge tab (or ./romforge_ctl.sh start) to preview plans and run local/SSH builds.",
+                    if (state.health.online) "Engine online — bearer token not paired yet. Dry-run plans & GitHub Actions work now; pair to run local builds."
+                    else "Ubuntu chroot daemon is offline — Dry-Run Plan, Tree Wizard, and GitHub Actions Cloud builds still work! Start daemon for local builds.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ForgeColors.AmberWarn,
                 )
+                if (state.hardware?.rootAvailable == true) {
+                    Button(
+                        onClick = { vm.launchEngineAndPairViaRoot() },
+                        enabled = !state.busyAction,
+                    ) {
+                        Text(if (state.health.online) "Pair Token (Root)" else "Start & Pair Engine (Root)")
+                    }
+                }
             }
         }
 
@@ -169,21 +183,21 @@ fun PipelinesScreen(
                 itemLabel = { it.label },
                 onSelect = { applyDevicePreset(it) },
             )
-            if (state.health.online) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (engineReady) {
                     OutlinedButton(
                         onClick = { vm.probeAdbDeviceProps() },
                         enabled = !state.busyAction,
                     ) {
                         Text("Auto-Fill from ADB")
                     }
-                    Text(
-                        "Codename: ${state.selectedDevice.codename} · SoC: ${state.selectedDevice.platform}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ForgeColors.TextMuted,
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                    )
                 }
+                Text(
+                    "Codename: ${state.selectedDevice.codename} · SoC: ${state.selectedDevice.platform}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ForgeColors.TextMuted,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
             }
         }
 
@@ -200,6 +214,23 @@ fun PipelinesScreen(
         when (modeIdx) {
             0 -> ForgeCard {
                 Text("Android Kernel + KernelSU + AnyKernel3", style = MaterialTheme.typography.titleMedium)
+
+                ForgeDropdown(
+                    label = "Kernel Source Preset",
+                    items = catalog.kernelSources,
+                    selectedLabel = selectedKernelSource.label,
+                    itemLabel = { it.label },
+                    onSelect = { ks ->
+                        kSourceId = ks.id
+                        if (ks.repoUrl.isNotBlank()) {
+                            kRepo = ks.repoUrl
+                            kBranch = ks.branch
+                            kDefconfig = ks.defconfig
+                        } else {
+                            kAdvanced = true
+                        }
+                    },
+                )
 
                 ForgeDropdown(
                     label = "Defconfig Preset",
@@ -225,6 +256,13 @@ fun PipelinesScreen(
                     onSelect = { compilerMode = it.id },
                 )
 
+                Text("Where to Build", style = MaterialTheme.typography.labelMedium, color = ForgeColors.TextMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("cloud_github" to "GitHub Actions", "local_8gb" to "Local 8GB").forEach { (id, lbl) ->
+                        FilterChip(selected = kExecMode == id, onClick = { kExecMode = id }, label = { Text(lbl) })
+                    }
+                }
+
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Package AnyKernel3 flashable ZIP", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = kAnyKernel, onCheckedChange = { kAnyKernel = it })
@@ -246,7 +284,7 @@ fun PipelinesScreen(
                         OutlinedTextField(value = kBranch, onValueChange = { kBranch = it }, label = { Text("Branch") }, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = kLocalDir, onValueChange = { kLocalDir = it }, label = { Text("Local Source Dir") }, modifier = Modifier.weight(1.5f))
                     }
-                    if (kLocalDir.isNotBlank() && state.health.online) {
+                    if (kLocalDir.isNotBlank() && engineReady) {
                         OutlinedButton(onClick = { vm.scanKernelDefconfigs(kLocalDir) }) {
                             Text("Scan Defconfigs in Local Dir")
                         }
@@ -267,16 +305,66 @@ fun PipelinesScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { vm.previewOrStartBuild("/api/builds/kernel/plan", kPayload(), startJob = false) },
-                        enabled = state.health.online && !state.busyAction,
+                        onClick = {
+                            if (engineReady) {
+                                vm.previewOrStartBuild("/api/builds/kernel/plan", kPayload(), startJob = false)
+                            } else {
+                                vm.showOfflinePlan(
+                                    LocalPlanGenerator.buildKernelPlanOffline(
+                                        codename = kCodename,
+                                        defconfig = kDefconfig,
+                                        repoUrl = kRepo,
+                                        branch = kBranch,
+                                        localDir = kLocalDir,
+                                        compilerMode = compilerMode,
+                                        enableKsu = ksuMode,
+                                        packageAk3 = kAnyKernel,
+                                        disableThinLto = kThinLtoDisable,
+                                        tele = state.telemetry,
+                                    )
+                                )
+                            }
+                        },
+                        enabled = !state.busyAction,
                     ) {
                         Text("Dry-Run Plan")
                     }
-                    Button(
-                        onClick = { vm.previewOrStartBuild("/api/builds/kernel/start", kPayload(), startJob = true) },
-                        enabled = state.health.online && !state.busyAction,
-                    ) {
-                        Text("Build Kernel")
+                    if (kExecMode == "cloud_github") {
+                        Button(
+                            onClick = {
+                                if (kRepo.isBlank()) {
+                                    kAdvanced = true
+                                    vm.showBanner("Select a Kernel Source preset or enter Kernel Git Repo URL")
+                                } else {
+                                    vm.generateKernelWorkflowYaml(
+                                        codename = kCodename,
+                                        repoUrl = kRepo,
+                                        branch = kBranch,
+                                        defconfig = kDefconfig,
+                                        enableKsu = ksuMode,
+                                    )
+                                }
+                            },
+                            enabled = !state.busyAction,
+                        ) {
+                            Text("Build on GitHub")
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                if (!engineReady) {
+                                    vm.showBanner("Start & pair Ubuntu engine first, or switch to GitHub Actions")
+                                } else if (kRepo.isBlank() && kLocalDir.isBlank()) {
+                                    kAdvanced = true
+                                    vm.showBanner("Select a Kernel Source preset or enter a repo/local path")
+                                } else {
+                                    vm.previewOrStartBuild("/api/builds/kernel/start", kPayload(), startJob = true)
+                                }
+                            },
+                            enabled = !state.busyAction,
+                        ) {
+                            Text("Build Kernel")
+                        }
                     }
                 }
             }
@@ -367,21 +455,44 @@ fun PipelinesScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { vm.previewOrStartBuild("/api/builds/rom/plan", rPayload(), startJob = false) },
-                        enabled = state.health.online && !state.busyAction,
+                        onClick = {
+                            if (engineReady) {
+                                vm.previewOrStartBuild("/api/builds/rom/plan", rPayload(), startJob = false)
+                            } else {
+                                vm.showOfflinePlan(
+                                    LocalPlanGenerator.buildRomPlanOffline(
+                                        codename = rCodename,
+                                        rom = selectedRom,
+                                        target = rTarget,
+                                        variant = rVariant,
+                                        executionMode = rExecMode,
+                                        manifestOverride = rCustomManifest,
+                                        branchOverride = rCustomBranch,
+                                        tele = state.telemetry,
+                                    )
+                                )
+                            }
+                        },
+                        enabled = !state.busyAction,
                     ) {
                         Text("Feasibility & Plan")
                     }
                     when (rExecMode) {
                         "local_8gb_extreme" -> Button(
-                            onClick = { vm.previewOrStartBuild("/api/builds/rom/start", rPayload(), startJob = true) },
-                            enabled = state.health.online && !state.busyAction,
+                            onClick = {
+                                if (!engineReady) vm.showBanner("Start & pair Ubuntu engine first, or switch to GitHub Actions")
+                                else vm.previewOrStartBuild("/api/builds/rom/start", rPayload(), startJob = true)
+                            },
+                            enabled = !state.busyAction,
                         ) {
                             Text("Start Local")
                         }
                         "remote_ssh" -> Button(
-                            onClick = { vm.startRomOnRemoteSsh(rPayload()) },
-                            enabled = state.health.online && !state.busyAction,
+                            onClick = {
+                                if (!engineReady) vm.showBanner("Start & pair Ubuntu engine for SSH offload")
+                                else vm.startRomOnRemoteSsh(rPayload())
+                            },
+                            enabled = !state.busyAction,
                         ) {
                             Text("Start Remote SSH")
                         }
@@ -392,11 +503,12 @@ fun PipelinesScreen(
                                     manifestUrl = rCustomManifest.ifBlank { selectedRom.manifestUrl },
                                     branch = rCustomBranch.ifBlank { selectedRom.branch },
                                     lunch = "${selectedRom.lunchPrefix}_${rCodename}-$rVariant",
+                                    target = rTarget,
                                 )
                             },
-                            enabled = state.health.online && !state.busyAction,
+                            enabled = !state.busyAction,
                         ) {
-                            Text("Render CI Workflow")
+                            Text("Build on GitHub")
                         }
                     }
                 }
@@ -431,8 +543,8 @@ fun PipelinesScreen(
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        "preflight_only" to "Run Tree Preflight",
                         "github_actions" to "GitHub Actions",
+                        "preflight_only" to "Run Tree Preflight",
                         "local_8gb" to "Local 8GB Build",
                     ).forEach { (id, lbl) ->
                         FilterChip(selected = recMode == id, onClick = { recMode = id }, label = { Text(lbl) })
@@ -446,17 +558,27 @@ fun PipelinesScreen(
                         .put("mode", recMode)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { vm.previewOrStartBuild("/api/builds/recovery/plan", recPayload(), startJob = false) },
-                        enabled = state.health.online && !state.busyAction,
-                    ) {
-                        Text("Inspect Plan")
+                    if (engineReady) {
+                        OutlinedButton(
+                            onClick = { vm.previewOrStartBuild("/api/builds/recovery/plan", recPayload(), startJob = false) },
+                            enabled = !state.busyAction,
+                        ) {
+                            Text("Inspect Plan")
+                        }
                     }
                     Button(
-                        onClick = { vm.previewOrStartBuild("/api/builds/recovery/start", recPayload(), startJob = true) },
-                        enabled = state.health.online && !state.busyAction,
+                        onClick = {
+                            if (recMode == "github_actions") {
+                                vm.openCloudForWorkflow(banner = "Select build-twrp workflow in Cloud tab to dispatch")
+                            } else if (!engineReady) {
+                                vm.showBanner("Start & pair Ubuntu engine first, or select GitHub Actions")
+                            } else {
+                                vm.previewOrStartBuild("/api/builds/recovery/start", recPayload(), startJob = true)
+                            }
+                        },
+                        enabled = !state.busyAction,
                     ) {
-                        Text("Run")
+                        Text(if (recMode == "github_actions") "Open GitHub Cloud" else "Run")
                     }
                 }
             }
@@ -495,9 +617,11 @@ fun PipelinesScreen(
                     itemLabel = { it.label },
                     onSelect = { tRomPrefix = it.id },
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Write files to workspace directory", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = tWriteWorkspace, onCheckedChange = { tWriteWorkspace = it })
+                if (engineReady) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Write files to workspace directory", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = tWriteWorkspace, onCheckedChange = { tWriteWorkspace = it })
+                    }
                 }
                 Button(
                     onClick = {
@@ -512,10 +636,10 @@ fun PipelinesScreen(
                                 .put("ab_partitions", state.selectedDevice.abPartitions)
                                 .put("virtual_ab", state.selectedDevice.virtualAb)
                                 .put("dynamic_partitions", state.selectedDevice.dynamicPartitions)
-                                .put("write_to_workspace", tWriteWorkspace)
+                                .put("write_to_workspace", tWriteWorkspace && engineReady)
                         )
                     },
-                    enabled = state.health.online && !state.busyAction,
+                    enabled = !state.busyAction,
                 ) {
                     Text("Generate Starter Device Tree")
                 }

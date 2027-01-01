@@ -145,7 +145,7 @@ fun LabScreen(
             )
             Button(
                 onClick = { vm.loadSwapPlan(swapTarget, sizeGb = swapSizeGb) },
-                enabled = state.health.online && !state.busyAction,
+                enabled = !state.busyAction,
             ) { Text("Generate Swap Plan (${swapSizeGb}G)") }
 
             state.swapPlan?.let { plan ->

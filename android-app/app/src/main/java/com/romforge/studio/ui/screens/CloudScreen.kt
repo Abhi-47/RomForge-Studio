@@ -52,7 +52,7 @@ fun CloudScreen(
     var ref by rememberSaveable(state.settings.githubRef) { mutableStateOf(state.settings.githubRef) }
     var token by rememberSaveable(state.settings.githubToken) { mutableStateOf(state.settings.githubToken) }
     var selectedPresetId by rememberSaveable { mutableStateOf("none") }
-    var workflowInputsText by rememberSaveable { mutableStateOf("") }
+    var workflowInputsText by rememberSaveable(state.cloudDispatchInputs) { mutableStateOf(state.cloudDispatchInputs) }
 
     var sshHost by rememberSaveable(state.settings.sshHost) { mutableStateOf(state.settings.sshHost) }
     var sshUser by rememberSaveable(state.settings.sshUser) { mutableStateOf(state.settings.sshUser) }

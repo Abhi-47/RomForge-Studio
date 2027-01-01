@@ -154,6 +154,17 @@ class PipelinesAndServerTests(unittest.TestCase):
                     scanned = json.loads(resp.read().decode())
                     self.assertIn("vendor/crow_GKI.config", scanned["defconfigs"])
 
+                ktmpl_req = urllib.request.Request(
+                    f"{base}/api/cloud/github/template",
+                    data=json.dumps({"kind": "kernel", "codename": "eqe", "enable_ksu": "kernelsu_next"}).encode(),
+                    headers={"Authorization": f"Bearer {ctx.auth_token}", "Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(ktmpl_req, timeout=5) as resp:
+                    ktmpl = json.loads(resp.read().decode())
+                    self.assertIn("AnyKernel3", ktmpl["yaml"])
+                    self.assertIn("KernelSU-Next", ktmpl["yaml"])
+
                 # Test real background job execution through JobManager
                 job = ctx.jobs.start_script_job(
                     kind="test",

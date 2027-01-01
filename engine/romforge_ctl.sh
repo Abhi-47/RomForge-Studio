@@ -15,7 +15,7 @@ case "${1:-status}" in
       echo "RomForge engine already running (pid $(cat "$PID_FILE")) on 127.0.0.1:${PORT}"
       exit 0
     fi
-    PYTHONPATH="$SCRIPT_DIR" nohup python3 -m romforge.server --host 127.0.0.1 --port "$PORT" > "$LOG_FILE" 2>&1 &
+    PYTHONPATH="$SCRIPT_DIR" nohup python3 -m romforge.server --host 127.0.0.1 --port "$PORT" < /dev/null > "$LOG_FILE" 2>&1 &
     echo $! > "$PID_FILE"
     sleep 0.5
     echo "Started RomForge engine (pid $(cat "$PID_FILE")) on http://127.0.0.1:${PORT}"

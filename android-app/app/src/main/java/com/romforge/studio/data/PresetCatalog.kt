@@ -42,12 +42,21 @@ data class RecoveryPreset(
     val makeTarget: String,
 )
 
+data class KernelSourcePreset(
+    val id: String,
+    val label: String,
+    val repoUrl: String,
+    val branch: String,
+    val defconfig: String,
+)
+
 data class CatalogData(
     val devices: List<DevicePreset>,
     val roms: List<RomPreset>,
     val recoveries: List<RecoveryPreset>,
     val ksuOptions: List<SelectOption>,
     val defconfigs: List<SelectOption>,
+    val kernelSources: List<KernelSourcePreset>,
     val compilers: List<SelectOption>,
     val romTargets: List<SelectOption>,
     val buildVariants: List<SelectOption>,
@@ -96,6 +105,13 @@ object PresetCatalog {
         SelectOption("vendor/kalama_GKI.config", "Snapdragon 8 Gen 2 (vendor/kalama_GKI.config)"),
         SelectOption("vendor/taro_GKI.config", "Snapdragon 8 Gen 1 (vendor/taro_GKI.config)"),
         SelectOption("defconfig", "Standard arm64 defconfig"),
+    )
+
+    val defaultKernelSources = listOf(
+        KernelSourcePreset("aosp_gki_6_1", "AOSP Common GKI 6.1 (android14-6.1)", "https://android.googlesource.com/kernel/common", "android14-6.1", "gki_defconfig"),
+        KernelSourcePreset("aosp_gki_5_15", "AOSP Common GKI 5.15 (android13-5.15)", "https://android.googlesource.com/kernel/common", "android13-5.15", "gki_defconfig"),
+        KernelSourcePreset("aosp_gki_6_6", "AOSP Common GKI 6.6 (android15-6.6)", "https://android.googlesource.com/kernel/common", "android15-6.6", "gki_defconfig"),
+        KernelSourcePreset("custom_kernel", "Custom Git Repo / Local Path", "", "main", "gki_defconfig"),
     )
 
     val defaultCompilers = listOf(
@@ -156,6 +172,7 @@ object PresetCatalog {
         recoveries = defaultRecoveries,
         ksuOptions = defaultKsuOptions,
         defconfigs = defaultDefconfigs,
+        kernelSources = defaultKernelSources,
         compilers = defaultCompilers,
         romTargets = defaultRomTargets,
         buildVariants = defaultBuildVariants,
@@ -229,12 +246,29 @@ object PresetCatalog {
             }
         }
 
+        val ksArr = obj.optJSONArray("kernel_sources")
+        val kernelSources = if (ksArr == null || ksArr.length() == 0) defaultKernelSources else buildList {
+            for (i in 0 until ksArr.length()) {
+                val k = ksArr.optJSONObject(i) ?: continue
+                add(
+                    KernelSourcePreset(
+                        id = k.optString("id"),
+                        label = k.optString("label"),
+                        repoUrl = k.optString("repo_url"),
+                        branch = k.optString("branch"),
+                        defconfig = k.optString("defconfig", "gki_defconfig"),
+                    )
+                )
+            }
+        }
+
         return CatalogData(
             devices = devices,
             roms = roms,
             recoveries = recoveries,
             ksuOptions = optionsFrom(obj.optJSONArray("ksu_options"), defaultKsuOptions),
             defconfigs = optionsFrom(obj.optJSONArray("defconfig_presets"), defaultDefconfigs),
+            kernelSources = kernelSources,
             compilers = optionsFrom(obj.optJSONArray("compiler_options"), defaultCompilers),
             romTargets = optionsFrom(obj.optJSONArray("rom_targets"), defaultRomTargets),
             buildVariants = optionsFrom(obj.optJSONArray("build_variants"), defaultBuildVariants),
