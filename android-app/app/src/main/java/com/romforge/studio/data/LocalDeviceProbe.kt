@@ -111,10 +111,8 @@ class LocalDeviceProbe(private val context: Context) {
         }
     }
 
-    /**
-     * Auto-discovers the Ubuntu chroot rootfs across /proc/*/root and /data so root pairing
-     * works regardless of where the chroot directory is mounted on the phone.
-     */
+    // Auto-discovers the Ubuntu chroot rootfs across proc root symlinks and /data so root pairing
+    // works regardless of where the chroot directory is mounted on the phone.
     fun smartStartAndPairChroot(customStartCmd: String, customTokenCmd: String): Pair<Boolean, String> {
         val autoDiscoverScript = """
             su -c '
