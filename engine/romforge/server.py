@@ -359,6 +359,12 @@ class RomForgeHandler(BaseHTTPRequestHandler):
             if path.endswith("/plan"):
                 self._send_json(HTTPStatus.OK, plan)
                 return
+            if not bool(dict(plan["feasibility"]).get("can_proceed_local")) and not bool(body.get("force_local", False)):  # type: ignore[arg-type]
+                self._send_json(HTTPStatus.CONFLICT, {
+                    "error": "Kernel local preflight has blockers (install missing clang/lld/headers in Lab or switch to GitHub Actions).",
+                    "plan": plan,
+                })
+                return
             job = self.ctx.jobs.start_script_job(
                 kind="kernel",
                 title=f"Kernel {cfg.codename} ({cfg.defconfig})",

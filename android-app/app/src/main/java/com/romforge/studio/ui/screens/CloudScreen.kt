@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import com.romforge.studio.data.PresetCatalog
 import com.romforge.studio.ui.components.CodeBlockBox
 import com.romforge.studio.ui.components.ForgeCard
@@ -145,6 +147,12 @@ fun CloudScreen(
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (workflowInputsText.isNotBlank()) {
+                    TextButton(onClick = {
+                        selectedPresetId = "none"
+                        workflowInputsText = ""
+                    }) { Text("Clear Inputs (for workflows without inputs)") }
+                }
                 val parsedInputs = workflowInputsText
                     .lineSequence()
                     .mapNotNull { line ->
@@ -210,7 +218,7 @@ fun CloudScreen(
                             }
                         }
                         state.runArtifacts[run.id]?.forEach { art ->
-                            val sizeMb = String.format("%.1f MB", art.sizeBytes / (1024.0 * 1024.0))
+                            val sizeMb = String.format(Locale.US, "%.1f MB", art.sizeBytes / (1024.0 * 1024.0))
                             Text(
                                 "• ${art.name} ($sizeMb) — download via Open Run",
                                 style = MaterialTheme.typography.bodySmall,

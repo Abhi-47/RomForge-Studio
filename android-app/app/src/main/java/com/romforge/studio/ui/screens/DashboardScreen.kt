@@ -23,10 +23,16 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.romforge.studio.ui.components.CodeBlockBox
 import com.romforge.studio.ui.components.ForgeCard
@@ -144,6 +150,7 @@ fun DashboardScreen(
                 color = ForgeColors.TextMuted,
             )
             if (!state.health.online || state.settings.daemonToken.isBlank()) {
+                var quickToken by rememberSaveable { mutableStateOf("") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (state.hardware?.rootAvailable == true) {
                         Button(
@@ -151,7 +158,7 @@ fun DashboardScreen(
                             enabled = !state.busyAction,
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                            Text(" Start & Pair (Root)")
+                            Text(if (state.health.online) " Pair Token (Root)" else " Start & Pair (Root)")
                         }
                     }
                     OutlinedButton(onClick = { vm.selectTab(ForgeTab.LAB) }) {
@@ -159,9 +166,33 @@ fun DashboardScreen(
                         Text(" Lab / Pair")
                     }
                 }
+                if (state.health.online && state.settings.daemonToken.isBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = quickToken,
+                            onValueChange = { quickToken = it },
+                            label = { Text("Or paste daemon token") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = { vm.updateSettings(state.settings.copy(daemonToken = quickToken)) },
+                            enabled = quickToken.trim().length >= 20,
+                        ) { Text("Pair") }
+                    }
+                }
                 CodeBlockBox(
-                    title = "Or start inside Ubuntu chroot terminal",
-                    code = "/home/ubuntu/logs/romforge/engine/romforge_ctl.sh start && /home/ubuntu/logs/romforge/engine/romforge_ctl.sh token",
+                    title = if (state.health.online) "Get token inside Ubuntu terminal" else "Or start inside Ubuntu chroot terminal",
+                    code = if (state.health.online) {
+                        "/home/ubuntu/logs/romforge/engine/romforge_ctl.sh token"
+                    } else {
+                        "/home/ubuntu/logs/romforge/engine/romforge_ctl.sh start && /home/ubuntu/logs/romforge/engine/romforge_ctl.sh token"
+                    },
                     onCopied = { vm.showBanner(it) },
                 )
             }

@@ -87,11 +87,14 @@ class GitHubDirectClient {
         inputs: Map<String, String>,
         token: String,
     ): Result<Unit> = runCatching {
-        val inputObj = JSONObject()
-        inputs.forEach { (k, v) -> if (v.isNotBlank()) inputObj.put(k, v) }
-        val payload = JSONObject()
-            .put("ref", ref)
-            .put("inputs", inputObj)
+        val payload = JSONObject().put("ref", ref)
+        if (inputs.isNotEmpty()) {
+            val inputObj = JSONObject()
+            inputs.forEach { (k, v) -> if (v.isNotBlank()) inputObj.put(k, v) }
+            if (inputObj.length() > 0) {
+                payload.put("inputs", inputObj)
+            }
+        }
         val (code, text) = request("POST", "/repos/$ownerRepo/actions/workflows/$workflowId/dispatches", token, payload)
         if (code !in 200..299) error(parseError(code, text))
     }

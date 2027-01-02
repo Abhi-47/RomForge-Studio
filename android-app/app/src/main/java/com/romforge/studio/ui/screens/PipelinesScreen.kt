@@ -428,15 +428,15 @@ fun PipelinesScreen(
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (rExecMode == "local_8gb_extreme") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Force local override (bypass blockers)", style = MaterialTheme.typography.bodySmall, color = ForgeColors.AmberWarn)
-                            Switch(checked = rForceLocal, onCheckedChange = { rForceLocal = it })
-                        }
+                }
+                if (rExecMode == "local_8gb_extreme") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Force local override (bypass blockers)", style = MaterialTheme.typography.bodySmall, color = ForgeColors.AmberWarn)
+                        Switch(checked = rForceLocal, onCheckedChange = { rForceLocal = it })
                     }
                 }
 

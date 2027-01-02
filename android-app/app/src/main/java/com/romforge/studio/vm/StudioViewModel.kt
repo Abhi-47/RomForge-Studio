@@ -180,16 +180,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun launchEngineAndPairViaRoot() {
         val cfg = _state.value.settings
+        val alreadyOnline = _state.value.health.online
         viewModelScope.launch {
             _state.update { it.copy(busyAction = true) }
             val (ok, detail) = withContext(Dispatchers.IO) {
-                probe.smartStartAndPairChroot(cfg.chrootStartCmd, cfg.tokenReadCmd)
+                probe.smartStartAndPairChroot(cfg.chrootStartCmd, cfg.tokenReadCmd, daemonAlreadyOnline = alreadyOnline)
             }
             val msg = if (ok) {
                 val updated = cfg.copy(daemonToken = detail)
                 store.save(updated)
                 _state.update { it.copy(settings = updated) }
-                "Ubuntu engine started & paired automatically"
+                "Ubuntu engine paired automatically"
             } else {
                 detail
             }

@@ -78,6 +78,15 @@ class TelemetryAndProfileTests(unittest.TestCase):
         self.assertTrue(rom_cloud["can_proceed_local"])
         self.assertEqual(rom_cloud["status"], "READY_CLOUD")
 
+        kern_missing = assess_feasibility(
+            "kernel",
+            snap,
+            preflight={"tools": {}, "missing_kernel_packages": ["clang", "lld"]},
+            execution_mode="local",
+        )
+        self.assertFalse(kern_missing["can_proceed_local"])
+        self.assertEqual(kern_missing["status"], "NEEDS_SETUP")
+
         swap_need = analyze_swap_need("rom", snap)
         self.assertTrue(swap_need["needs_swap"])
         self.assertEqual(swap_need["recommended_total_swap_gb"], 24)

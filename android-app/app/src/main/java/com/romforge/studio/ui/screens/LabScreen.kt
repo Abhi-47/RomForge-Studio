@@ -78,8 +78,8 @@ fun LabScreen(
             OutlinedTextField(
                 value = startCmd,
                 onValueChange = { startCmd = it },
-                label = { Text("Root Chroot Start Command (adjust rootfs if needed)") },
-                supportingText = { Text("Example: su -c 'chroot /data/local/ubuntu /bin/su - ubuntu -c \"/home/ubuntu/logs/romforge/engine/romforge_ctl.sh start\"'") },
+                label = { Text("Custom Root Start Command (leave blank for auto-discover)") },
+                supportingText = { Text("Leave blank to auto-discover chroot across /proc & /data, or set custom su -c 'chroot ...'") },
                 modifier = Modifier.fillMaxWidth(),
             )
 

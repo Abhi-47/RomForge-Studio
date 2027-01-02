@@ -154,6 +154,24 @@ def assess_feasibility(
         else:
             blockers.append(msg)
 
+    if preflight:
+        if target_kind == "kernel":
+            missing_k = list(preflight.get("missing_kernel_packages", []))  # type: ignore[arg-type]
+            if missing_k:
+                blockers.append(
+                    f"Missing kernel build packages ({len(missing_k)}): {', '.join(missing_k[:8])}"
+                    + ("..." if len(missing_k) > 8 else "")
+                    + ". Install via apt command below or switch to GitHub Actions."
+                )
+        else:
+            missing_r = list(preflight.get("missing_rom_packages", []))  # type: ignore[arg-type]
+            if missing_r:
+                warnings.append(
+                    f"Missing {target_kind} packages ({len(missing_r)}): {', '.join(missing_r[:8])}"
+                    + ("..." if len(missing_r) > 8 else "")
+                    + "."
+                )
+
     if arch in ("aarch64", "arm64") and target_kind in ("recovery", "rom"):
         has_emu = False
         if preflight:

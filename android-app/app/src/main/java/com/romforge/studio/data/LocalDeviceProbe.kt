@@ -113,30 +113,58 @@ class LocalDeviceProbe(private val context: Context) {
 
     // Auto-discovers the Ubuntu chroot rootfs across proc root symlinks and /data so root pairing
     // works regardless of where the chroot directory is mounted on the phone.
-    fun smartStartAndPairChroot(customStartCmd: String, customTokenCmd: String): Pair<Boolean, String> {
+    fun smartStartAndPairChroot(
+        customStartCmd: String,
+        customTokenCmd: String,
+        daemonAlreadyOnline: Boolean = false,
+    ): Pair<Boolean, String> {
+        val onlineFlag = if (daemonAlreadyOnline) "1" else "0"
         val autoDiscoverScript = """
             su -c '
               CTL="/home/ubuntu/logs/romforge/engine/romforge_ctl.sh"
               TOK="/home/ubuntu/.config/romforge/daemon.token"
+              ONLINE="$onlineFlag"
+              find_token() {
+                if [ -r "${'$'}TOK" ]; then cat "${'$'}TOK"; return 0; fi
+                for p in /proc/[0-9]*/root; do
+                  if [ -r "${'$'}p${'$'}TOK" ]; then cat "${'$'}p${'$'}TOK"; return 0; fi
+                done
+                for d in /data/local/ubuntu /data/local/chroot /data/ubuntu /data/local/tmp/ubuntu /data/adb/ubuntu; do
+                  if [ -r "${'$'}d${'$'}TOK" ]; then cat "${'$'}d${'$'}TOK"; return 0; fi
+                done
+                F="${'$'}(find /data -maxdepth 4 -path "*/home/ubuntu/.config/romforge/daemon.token" 2>/dev/null | head -n 1)"
+                if [ -n "${'$'}F" ] && [ -r "${'$'}F" ]; then cat "${'$'}F"; return 0; fi
+                return 1
+              }
+              if [ "${'$'}ONLINE" = "1" ]; then
+                T="${'$'}(find_token)"
+                if [ -n "${'$'}T" ]; then echo "${'$'}T"; exit 0; fi
+              fi
               if [ -x "${'$'}CTL" ]; then
                 su - ubuntu -c "${'$'}CTL start" >/dev/null 2>&1 || sh "${'$'}CTL" start >/dev/null 2>&1
-                cat "${'$'}TOK" 2>/dev/null && exit 0
+                T="${'$'}(find_token)"
+                if [ -n "${'$'}T" ]; then echo "${'$'}T"; exit 0; fi
               fi
               ROOTFS=""
               for p in /proc/[0-9]*/root; do
                 if [ -x "${'$'}p${'$'}CTL" ]; then
-                  ROOTFS="${'$'}(readlink -f "${'$'}p" 2>/dev/null || echo "${'$'}p")"
+                  ROOTFS="${'$'}p"
                   break
                 fi
               done
               if [ -z "${'$'}ROOTFS" ]; then
-                FOUND="${'$'}(find /data -maxdepth 5 -path "*/home/ubuntu/logs/romforge/engine/romforge_ctl.sh" 2>/dev/null | head -n 1)"
+                for d in /data/local/ubuntu /data/local/chroot /data/ubuntu /data/local/tmp/ubuntu /data/adb/ubuntu; do
+                  if [ -x "${'$'}d${'$'}CTL" ]; then ROOTFS="${'$'}d"; break; fi
+                done
+              fi
+              if [ -z "${'$'}ROOTFS" ]; then
+                FOUND="${'$'}(find /data -maxdepth 4 -path "*/home/ubuntu/logs/romforge/engine/romforge_ctl.sh" 2>/dev/null | head -n 1)"
                 if [ -n "${'$'}FOUND" ]; then
                   ROOTFS="${'$'}{FOUND%/home/ubuntu/logs/romforge/engine/romforge_ctl.sh}"
                 fi
               fi
               if [ -z "${'$'}ROOTFS" ]; then
-                echo "ERR: Could not locate Ubuntu chroot rootfs under /proc or /data"
+                echo "ERR: Could not locate Ubuntu chroot under /proc or /data. Paste token from Lab."
                 exit 2
               fi
               if [ ! -e "${'$'}ROOTFS/proc/1" ]; then
@@ -145,13 +173,17 @@ class LocalDeviceProbe(private val context: Context) {
                 mount --bind /dev "${'$'}ROOTFS/dev" 2>/dev/null || true
               fi
               chroot "${'$'}ROOTFS" /bin/su - ubuntu -c "${'$'}CTL start" >&2
-              cat "${'$'}ROOTFS${'$'}TOK" 2>/dev/null
+              T="${'$'}(find_token)"
+              if [ -n "${'$'}T" ]; then echo "${'$'}T"; exit 0; fi
+              echo "ERR: Daemon started but daemon.token not readable"
+              exit 3
             '
         """.trimIndent()
 
-        // Try user's explicit custom command first only if they changed it from the old default
-        val isLegacyDefault = customStartCmd.trim() == "su -c '/home/ubuntu/logs/romforge/engine/romforge_ctl.sh start'"
-        if (!isLegacyDefault && customStartCmd.isNotBlank()) {
+        // Ignore legacy un-chrooted default commands persisted from earlier app versions
+        val isLegacyOrEmpty = customStartCmd.isBlank() ||
+            (customStartCmd.contains("/home/ubuntu/logs/romforge") && !customStartCmd.contains("chroot"))
+        if (!isLegacyOrEmpty) {
             val (c1, o1) = runShellCommand(customStartCmd)
             if (c1 == 0 && customTokenCmd.isNotBlank()) {
                 val (c2, o2) = runShellCommand(customTokenCmd)
@@ -166,7 +198,7 @@ class LocalDeviceProbe(private val context: Context) {
         return if (code == 0 && token.length >= 20) {
             true to token
         } else {
-            false to out.ifBlank { "Exit $code (check root grant or start manually in Ubuntu)" }
+            false to out.ifBlank { "Root shell exited $code (grant root or paste token manually)" }
         }
     }
 }
