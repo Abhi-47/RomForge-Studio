@@ -1,5 +1,7 @@
 # RomForge Studio — Hybrid Custom ROM & Kernel Builder for 8 GB ARM64 Devices
 
+> **Full Session Context & Handoff:** See [PROJECT_MEMORY.md](PROJECT_MEMORY.md) for verified hardware specs, `Abhi-47` repo mapping, HTTP/SSE API reference, bug-fix history, and resume checklist.
+
 RomForge Studio combines a **native Kotlin / Jetpack Compose Android app** (`android-app/`) with an **Ubuntu chroot build engine** (`engine/`) and **GitHub Actions / Remote SSH cloud offload** so you can build Android Kernels (+ KernelSU / AnyKernel3), TWRP/OrangeFox recoveries, device trees, and full Custom ROMs (LineageOS / crDroid / AOSP) from an 8 GB RAM `aarch64` phone.
 
 ## Architecture
