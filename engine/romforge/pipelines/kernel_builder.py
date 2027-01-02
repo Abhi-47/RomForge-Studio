@@ -111,10 +111,11 @@ def build_kernel_plan(cfg: KernelBuildConfig, workspace_root: Path | None = None
     else:
         lines.extend(["", 'echo "[STAGE] 2/5 KernelSU skipped (stock config)..."'])
 
+    defconfig_args = " ".join(shlex.quote(part) for part in cfg.defconfig.split() if part.strip()) or "gki_defconfig"
     lines.extend([
         "",
         f'echo "[STAGE] 3/5 Configuring defconfig ({cfg.defconfig})..."',
-        f"{make_prefix} {shlex.quote(cfg.defconfig)}",
+        f"{make_prefix} {defconfig_args}",
     ])
 
     if cfg.disable_thinlto:

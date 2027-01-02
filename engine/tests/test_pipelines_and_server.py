@@ -23,7 +23,7 @@ class PipelinesAndServerTests(unittest.TestCase):
             kplan = build_kernel_plan(
                 KernelBuildConfig(
                     codename="eqe",
-                    defconfig="vendor/crow_GKI.config",
+                    defconfig="gki_defconfig vendor/kalama_GKI.config",
                     repo_url="https://github.com/example/kernel.git",
                     enable_ksu="kernelsu_next",
                     compiler_mode="llvm",
@@ -34,7 +34,7 @@ class PipelinesAndServerTests(unittest.TestCase):
             self.assertIn("KernelSU-Next", kplan["script"])
             self.assertIn("AnyKernel3", kplan["script"])
             self.assertIn("do.devicecheck=0", kplan["script"])
-            self.assertIn("LLVM=1", kplan["script"])
+            self.assertIn("LLVM=1 gki_defconfig vendor/kalama_GKI.config", kplan["script"])
 
             suki_plan = build_kernel_plan(
                 KernelBuildConfig(codename="eqe", defconfig="gki_defconfig", enable_ksu="sukisu", compiler_mode="gcc_lld"),

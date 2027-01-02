@@ -50,11 +50,14 @@ class TreeGeneratorAndPreflightTests(unittest.TestCase):
             self.assertEqual(discovered[0]["name"], "twrp_device_demo_eqe")
 
     def test_preflight_audit(self) -> None:
+        from romforge.preflight import build_install_script
         with tempfile.TemporaryDirectory() as tmp:
             audit = audit_environment(tmp)
             self.assertIn("tools", audit)
             self.assertTrue(audit["tools"]["python3"])
             self.assertTrue(audit["tools"]["git"])
+            plan = build_install_script("kernel", tmp)
+            self.assertIn("needed", plan)
 
 
 if __name__ == "__main__":

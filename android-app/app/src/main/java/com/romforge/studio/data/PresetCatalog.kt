@@ -64,7 +64,7 @@ data class CatalogData(
 
 object PresetCatalog {
     val defaultDevices = listOf(
-        DevicePreset("motorola_eqe", "Motorola Edge 50 Pro (eqe)", "eqe", "motorola", "motorola", "Motorola Edge 50 Pro", "crow", true, true, true, 4, 34, "vendor/crow_GKI.config"),
+        DevicePreset("motorola_eqe", "Motorola Edge 50 Pro (eqe)", "eqe", "motorola", "motorola", "Motorola Edge 50 Pro", "crow", true, true, true, 4, 34, "gki_defconfig vendor/kalama_GKI.config vendor/ext_config/moto-kalama.config vendor/ext_config/moto-kalama-gki.config vendor/ext_config/moto-kalama-eqe.config"),
         DevicePreset("qualcomm_gki", "Qualcomm Modern GKI (arm64 A/B)", "qcom_gki", "qualcomm", "qualcomm", "Qualcomm GKI Device", "kalama", true, true, true, 4, 34, "gki_defconfig"),
         DevicePreset("mediatek_gki", "MediaTek Dimensity GKI (arm64 A/B)", "mtk_gki", "mediatek", "mediatek", "MediaTek GKI Device", "mt6895", true, true, true, 4, 33, "gki_defconfig"),
         DevicePreset("legacy_sar", "Legacy arm64 SAR / A-Only", "legacy_arm64", "generic", "generic", "Legacy ARM64 Device", "sdm845", false, false, false, 2, 29, "defconfig"),
@@ -100,8 +100,8 @@ object PresetCatalog {
     )
 
     val defaultDefconfigs = listOf(
+        SelectOption("gki_defconfig vendor/kalama_GKI.config vendor/ext_config/moto-kalama.config vendor/ext_config/moto-kalama-gki.config vendor/ext_config/moto-kalama-eqe.config", "Motorola Edge 50 Pro (eqe full GKI+ext_config)"),
         SelectOption("gki_defconfig", "GKI Generic (gki_defconfig)"),
-        SelectOption("vendor/crow_GKI.config", "Motorola Edge 50 Pro (vendor/crow_GKI.config)"),
         SelectOption("vendor/kalama_GKI.config", "Snapdragon 8 Gen 2 (vendor/kalama_GKI.config)"),
         SelectOption("vendor/taro_GKI.config", "Snapdragon 8 Gen 1 (vendor/taro_GKI.config)"),
         SelectOption("defconfig", "Standard arm64 defconfig"),

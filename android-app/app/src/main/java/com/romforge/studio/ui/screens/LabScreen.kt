@@ -214,9 +214,17 @@ fun LabScreen(
                     }
                 }
                 if (pf.kernelAptCommand.isNotBlank()) {
+                    Button(
+                        onClick = { vm.autoInstallMissingModules("kernel") },
+                        enabled = !state.busyAction,
+                    ) { Text("Auto-Install Kernel Modules") }
                     CodeBlockBox(title = "Kernel Dependencies (apt)", code = pf.kernelAptCommand, onCopied = { vm.showBanner(it) })
                 }
                 if (pf.romAptCommand.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = { vm.autoInstallMissingModules("rom") },
+                        enabled = !state.busyAction,
+                    ) { Text("Auto-Install All ROM Modules") }
                     CodeBlockBox(title = "Full ROM Dependencies (apt)", code = pf.romAptCommand, onCopied = { vm.showBanner(it) })
                 }
                 if (pf.repoHint.isNotBlank()) {

@@ -48,7 +48,7 @@ from .job_manager import JobManager
 from .pipelines.kernel_builder import KernelBuildConfig, build_kernel_plan
 from .pipelines.recovery_builder import RecoveryBuildConfig, build_recovery_plan
 from .pipelines.rom_builder import RomBuildConfig, build_rom_plan
-from .preflight import audit_environment
+from .preflight import audit_environment, build_install_script
 from .ram_guard import WatchdogConfig
 from .swap_planner import analyze_swap_need, generate_swap_script
 from .telemetry import collect_snapshot
@@ -268,6 +268,22 @@ class RomForgeHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
 
     def _dispatch_post(self, path: str, body: dict[str, Any]) -> None:
+        if path == "/api/preflight/install":
+            target_kind = str(body.get("target_kind", "kernel"))
+            plan = build_install_script(target_kind, self.ctx.workspaces_dir)
+            if not plan["needed"]:
+                self._send_json(HTTPStatus.OK, {"already_installed": True, "message": "All required modules are already installed."})
+                return
+            job = self.ctx.jobs.start_script_job(
+                kind="setup",
+                title=f"Install {target_kind} modules",
+                script_text=str(plan["script"]),
+                cwd=str(self.ctx.workspaces_dir),
+                watchdog_cfg=WatchdogConfig(enabled=False),
+            )
+            self._send_json(HTTPStatus.CREATED, {"already_installed": False, "job": job.to_dict(), "packages": plan["packages"]})
+            return
+
         if path == "/api/swap/plan":
             target_kind = str(body.get("target_kind", "recovery"))
             swap_path = str(body.get("swap_path", "/swapfile.romforge"))

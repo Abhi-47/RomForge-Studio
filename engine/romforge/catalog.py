@@ -19,7 +19,7 @@ DEVICE_PRESETS: list[dict[str, object]] = [
         "boot_header_version": 4,
         "page_size": 4096,
         "shipping_api_level": 34,
-        "default_defconfig": "gki_defconfig",
+        "default_defconfig": "gki_defconfig vendor/kalama_GKI.config vendor/ext_config/moto-kalama.config vendor/ext_config/moto-kalama-gki.config vendor/ext_config/moto-kalama-eqe.config",
         "kernel_repo": "https://github.com/Abhi-47/android_kernel_motorola_sm7550.git",
         "kernel_branch": "kernel-lts-210-correct",
         "device_repo": "Abhi-47/android_device_motorola_eqe",
@@ -205,8 +205,8 @@ KSU_OPTIONS: list[dict[str, str]] = [
 ]
 
 KERNEL_DEFCONFIG_PRESETS: list[dict[str, str]] = [
+    {"id": "gki_defconfig vendor/kalama_GKI.config vendor/ext_config/moto-kalama.config vendor/ext_config/moto-kalama-gki.config vendor/ext_config/moto-kalama-eqe.config", "label": "Motorola Edge 50 Pro (eqe full GKI+ext_config)"},
     {"id": "gki_defconfig", "label": "GKI Generic (gki_defconfig)"},
-    {"id": "vendor/crow_GKI.config", "label": "Motorola Edge 50 Pro (vendor/crow_GKI.config)"},
     {"id": "vendor/kalama_GKI.config", "label": "Snapdragon 8 Gen 2 GKI (vendor/kalama_GKI.config)"},
     {"id": "vendor/taro_GKI.config", "label": "Snapdragon 8 Gen 1 GKI (vendor/taro_GKI.config)"},
     {"id": "defconfig", "label": "Standard arm64 defconfig"},

@@ -109,3 +109,49 @@ def audit_environment(workspace_dir: str | Path) -> dict[str, object]:
         ),
         "snapshot": snapshot,
     }
+
+
+def build_install_script(target_kind: str, workspace_dir: str | Path) -> dict[str, object]:
+    """Build a safe, non-interactive apt + repo install script for missing dependencies."""
+    audit = audit_environment(workspace_dir)
+    kind = target_kind if target_kind in ("kernel", "rom", "all") else "kernel"
+    if kind == "kernel":
+        pkgs = list(audit["missing_kernel_packages"])  # type: ignore[arg-type]
+    else:
+        pkgs = list(audit["missing_rom_packages"])  # type: ignore[arg-type]
+    needs_repo = kind in ("rom", "all") and not bool(dict(audit["tools"]).get("repo"))  # type: ignore[arg-type]
+
+    if not pkgs and not needs_repo:
+        return {"needed": False, "packages": [], "needs_repo": False, "script": ""}
+
+    lines = [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        'export DEBIAN_FRONTEND=noninteractive',
+    ]
+    if pkgs:
+        joined = " ".join(pkgs)
+        lines.extend([
+            f'echo "[STAGE] Installing {len(pkgs)} required packages: {joined}"',
+            'if ! sudo -n true 2>/dev/null; then',
+            '  echo "ERROR: Passwordless sudo is required for automatic apt install inside chroot." >&2',
+            f'  echo "Run manually: sudo apt-get update && sudo apt-get install -y --no-install-recommends {joined}" >&2',
+            '  exit 1',
+            'fi',
+            'sudo -n apt-get update',
+            f'sudo -n apt-get install -y --no-install-recommends {joined}',
+        ])
+    if needs_repo:
+        lines.extend([
+            'echo "[STAGE] Installing Google repo tool to ~/.local/bin/repo..."',
+            'mkdir -p "$HOME/.local/bin"',
+            'curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/.local/bin/repo"',
+            'chmod +x "$HOME/.local/bin/repo"',
+        ])
+    lines.append('echo "[STAGE] All requested build modules installed successfully."')
+    return {
+        "needed": True,
+        "packages": pkgs,
+        "needs_repo": needs_repo,
+        "script": "\n".join(lines) + "\n",
+    }

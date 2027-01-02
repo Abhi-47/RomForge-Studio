@@ -270,6 +270,18 @@ class EngineClient {
         }
     }
 
+    fun installMissingModules(settings: AppSettings, targetKind: String): Result<BuildJobInfo?> = runCatching {
+        val payload = JSONObject().put("target_kind", targetKind)
+        val (code, text) = request(settings.baseUrl, "/api/preflight/install", "POST", settings.daemonToken, payload, timeoutMs = 20000)
+        requireOk(code, text)
+        val obj = JSONObject(text)
+        if (obj.optBoolean("already_installed", false)) {
+            null
+        } else {
+            JsonParsers.parseJob(obj.getJSONObject("job"))
+        }
+    }
+
     fun streamJobLogs(settings: AppSettings, jobId: String): Flow<String> = flow {
         val url = URL("${settings.baseUrl}/api/jobs/$jobId/stream?tail=400")
         val conn = (url.openConnection() as HttpURLConnection).apply {

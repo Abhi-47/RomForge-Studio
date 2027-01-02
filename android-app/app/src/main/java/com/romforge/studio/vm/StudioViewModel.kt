@@ -284,6 +284,36 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun autoInstallMissingModules(targetKind: String) {
+        val cfg = _state.value.settings
+        if (!_state.value.health.online || cfg.daemonToken.isBlank()) {
+            _state.update { it.copy(bannerMessage = "Pair Ubuntu engine first to auto-install modules") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busyAction = true) }
+            val res = withContext(Dispatchers.IO) { engine.installMissingModules(cfg, targetKind) }
+            res.onSuccess { job ->
+                if (job == null) {
+                    _state.update { it.copy(busyAction = false, bannerMessage = "All required $targetKind modules are already installed!") }
+                    refreshAll()
+                } else {
+                    _state.update {
+                        it.copy(
+                            busyAction = false,
+                            selectedJobId = job.jobId,
+                            activeTab = ForgeTab.CONSOLE,
+                            bannerMessage = "Installing $targetKind modules...",
+                        )
+                    }
+                    subscribeToJob(job.jobId)
+                }
+            }.onFailure { err ->
+                _state.update { it.copy(busyAction = false, bannerMessage = err.message ?: "Module install failed") }
+            }
+        }
+    }
+
     fun previewOrStartBuild(endpoint: String, payload: JSONObject, startJob: Boolean) {
         val cfg = _state.value.settings
         payload.put("profile_id", cfg.survivalProfile)

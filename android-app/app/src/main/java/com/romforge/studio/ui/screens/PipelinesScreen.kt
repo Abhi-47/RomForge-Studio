@@ -330,7 +330,11 @@ fun PipelinesScreen(
                         if (ks.repoUrl.isNotBlank()) {
                             kRepo = ks.repoUrl
                             kBranch = ks.branch
-                            kDefconfig = ks.defconfig
+                            if (!ks.id.startsWith("repo_")) {
+                                kDefconfig = ks.defconfig
+                            } else {
+                                kDefconfig = state.selectedDevice.defaultDefconfig
+                            }
                         } else {
                             kAdvanced = true
                         }
@@ -847,6 +851,15 @@ fun PipelinesScreen(
                     Text("✓ $n", style = MaterialTheme.typography.bodySmall, color = ForgeColors.TextMuted)
                 }
                 if (plan.aptCommand.isNotBlank()) {
+                    if (engineReady) {
+                        Button(
+                            onClick = {
+                                val kind = if (plan.pipeline.startsWith("kernel")) "kernel" else "rom"
+                                vm.autoInstallMissingModules(kind)
+                            },
+                            enabled = !state.busyAction,
+                        ) { Text("Auto-Install Missing Modules") }
+                    }
                     CodeBlockBox(title = "Missing Packages (apt)", code = plan.aptCommand, onCopied = { vm.showBanner(it) })
                 }
                 CodeBlockBox(title = "Generated Build Script (-j${plan.jobs})", code = plan.script, onCopied = { vm.showBanner(it) })
