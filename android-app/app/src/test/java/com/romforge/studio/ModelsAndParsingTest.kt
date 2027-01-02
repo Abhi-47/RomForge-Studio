@@ -79,4 +79,25 @@ class ModelsAndParsingTest {
         assertEquals("lineage-22.1", parsed.roms.first().id)
         assertEquals(defaults.recoveries.size, parsed.recoveries.size)
     }
+
+    @Test
+    fun autoMatchesUserReposAndBuildsRoomservice() {
+        val matched = PresetCatalog.autoMatchRepos("eqe", "motorola", PresetCatalog.defaultUserRepos)
+        assertEquals("Abhi-47/android_device_motorola_eqe", matched.deviceRepo?.fullName)
+        assertEquals("Abhi-47/proprietary_vendor_motorola_eqe", matched.vendorRepo?.fullName)
+        assertEquals("Abhi-47/android_kernel_motorola_sm7550", matched.kernelRepo?.fullName)
+        assertEquals("Abhi-47/twrp_device_motorola_eqe", matched.recoveryRepo?.fullName)
+
+        val xml = PresetCatalog.buildAutoRoomserviceXml(
+            codename = "eqe",
+            brand = "motorola",
+            deviceRepo = matched.deviceRepo,
+            vendorRepo = matched.vendorRepo,
+            kernelRepo = matched.kernelRepo,
+            extras = matched.extras,
+        )
+        assertTrue(xml.contains("Abhi-47/android_device_motorola_eqe"))
+        assertTrue(xml.contains("kernel-lts-210-correct"))
+        assertTrue(xml.contains("Abhi-47/android_hardware_motorola"))
+    }
 }

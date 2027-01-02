@@ -323,6 +323,9 @@ class RomForgeHandler(BaseHTTPRequestHandler):
                 device_repo=str(body.get("device_repo", "")),
                 kernel_repo=str(body.get("kernel_repo", "")),
                 vendor_repo=str(body.get("vendor_repo", "")),
+                device_branch=str(body.get("device_branch", "")),
+                kernel_branch=str(body.get("kernel_branch", "")),
+                vendor_branch=str(body.get("vendor_branch", "")),
             )
             write_to_workspace = bool(body.get("write_to_workspace", False))
             out_dir = (

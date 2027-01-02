@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,7 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.romforge.studio.data.DevicePreset
+import com.romforge.studio.data.GitHubRepoItem
+import com.romforge.studio.data.KernelSourcePreset
 import com.romforge.studio.data.LocalPlanGenerator
+import com.romforge.studio.data.PresetCatalog
 import com.romforge.studio.data.SelectOption
 import com.romforge.studio.ui.components.CodeBlockBox
 import com.romforge.studio.ui.components.ForgeCard
@@ -79,12 +84,40 @@ fun PipelinesScreen(
         }
     }
 
-    // Kernel inputs
+    val autoMatched = PresetCatalog.autoMatchRepos(
+        codename = state.selectedDevice.codename,
+        brand = state.selectedDevice.brand,
+        repos = state.myRepos,
+    )
+
+    // Merge user's GitHub kernel repos with catalog presets
+    val kernelSourcesMerged = buildList {
+        state.myRepos
+            .filter { it.name.contains("kernel", true) && !it.name.contains("modules", true) && !it.name.contains("devicetrees", true) }
+            .forEach { r ->
+                add(
+                    KernelSourcePreset(
+                        id = "repo_${r.fullName}",
+                        label = "My Repo: ${r.name} (${r.defaultBranch})",
+                        repoUrl = r.cloneUrl,
+                        branch = r.defaultBranch,
+                        defconfig = "gki_defconfig",
+                    )
+                )
+            }
+        catalog.kernelSources.forEach { preset ->
+            if (preset.repoUrl.isBlank() || none { it.repoUrl == preset.repoUrl }) {
+                add(preset)
+            }
+        }
+    }
+
+    // Kernel inputs (auto-selected to user's matching kernel repo)
     var kCodename by rememberSaveable { mutableStateOf(state.selectedDevice.codename) }
-    var kSourceId by rememberSaveable { mutableStateOf(catalog.kernelSources.first().id) }
-    var kRepo by rememberSaveable { mutableStateOf(catalog.kernelSources.first().repoUrl) }
-    var kBranch by rememberSaveable { mutableStateOf(catalog.kernelSources.first().branch) }
-    var kDefconfig by rememberSaveable { mutableStateOf(catalog.kernelSources.first().defconfig) }
+    var kSourceId by rememberSaveable { mutableStateOf(kernelSourcesMerged.first().id) }
+    var kRepo by rememberSaveable { mutableStateOf(autoMatched.kernelRepo?.cloneUrl ?: kernelSourcesMerged.first().repoUrl) }
+    var kBranch by rememberSaveable { mutableStateOf(autoMatched.kernelRepo?.defaultBranch ?: kernelSourcesMerged.first().branch) }
+    var kDefconfig by rememberSaveable { mutableStateOf(state.selectedDevice.defaultDefconfig) }
     var ksuMode by rememberSaveable { mutableStateOf("kernelsu_next") }
     var compilerMode by rememberSaveable { mutableStateOf("llvm") }
     var kExecMode by rememberSaveable { mutableStateOf(if (engineReady) "local_8gb" else "cloud_github") }
@@ -93,7 +126,7 @@ fun PipelinesScreen(
     var kAdvanced by rememberSaveable { mutableStateOf(false) }
     var kLocalDir by rememberSaveable { mutableStateOf("") }
 
-    // Custom ROM inputs
+    // Custom ROM inputs + auto-selected user repos
     var rCodename by rememberSaveable { mutableStateOf(state.selectedDevice.codename) }
     var rFlavorId by rememberSaveable { mutableStateOf(catalog.roms.first().id) }
     var rTarget by rememberSaveable { mutableStateOf("bacon") }
@@ -102,13 +135,29 @@ fun PipelinesScreen(
     var rAdvanced by rememberSaveable { mutableStateOf(false) }
     var rCustomManifest by rememberSaveable { mutableStateOf("") }
     var rCustomBranch by rememberSaveable { mutableStateOf("") }
-    var rRoomservice by rememberSaveable { mutableStateOf("") }
+    var rDeviceRepoName by rememberSaveable { mutableStateOf(autoMatched.deviceRepo?.fullName.orEmpty()) }
+    var rVendorRepoName by rememberSaveable { mutableStateOf(autoMatched.vendorRepo?.fullName.orEmpty()) }
+    var rKernelRepoName by rememberSaveable { mutableStateOf(autoMatched.kernelRepo?.fullName.orEmpty()) }
+    var rAutoRoomservice by rememberSaveable { mutableStateOf(true) }
+    var rRoomservice by rememberSaveable {
+        mutableStateOf(
+            PresetCatalog.buildAutoRoomserviceXml(
+                codename = state.selectedDevice.codename,
+                brand = state.selectedDevice.brand,
+                deviceRepo = autoMatched.deviceRepo,
+                vendorRepo = autoMatched.vendorRepo,
+                kernelRepo = autoMatched.kernelRepo,
+                extras = autoMatched.extras,
+            )
+        )
+    }
     var rForceLocal by rememberSaveable { mutableStateOf(false) }
 
     // Recovery inputs
     var recTreePath by rememberSaveable {
         mutableStateOf(state.discoveredTrees.firstOrNull()?.path ?: "/home/ubuntu/logs/twrp_device_motorola_eqe")
     }
+    var recGitHubRepoName by rememberSaveable { mutableStateOf(autoMatched.recoveryRepo?.fullName ?: state.settings.githubOwnerRepo) }
     var recFlavorId by rememberSaveable { mutableStateOf(catalog.recoveries.first().id) }
     var recMode by rememberSaveable { mutableStateOf(if (engineReady) "preflight_only" else "github_actions") }
 
@@ -121,29 +170,85 @@ fun PipelinesScreen(
     var tRomPrefix by rememberSaveable { mutableStateOf("lineage") }
     var tWriteWorkspace by rememberSaveable { mutableStateOf(true) }
 
+    fun syncAutoMatchedReposFor(dev: DevicePreset) {
+        val m = PresetCatalog.autoMatchRepos(dev.codename, dev.brand, state.myRepos)
+        m.kernelRepo?.let { kr ->
+            kSourceId = "repo_${kr.fullName}"
+            kRepo = kr.cloneUrl
+            kBranch = kr.defaultBranch
+            rKernelRepoName = kr.fullName
+        }
+        m.deviceRepo?.let { rDeviceRepoName = it.fullName }
+        m.vendorRepo?.let { rVendorRepoName = it.fullName }
+        m.recoveryRepo?.let { recGitHubRepoName = it.fullName }
+        if (rAutoRoomservice) {
+            rRoomservice = PresetCatalog.buildAutoRoomserviceXml(
+                codename = dev.codename,
+                brand = dev.brand,
+                deviceRepo = m.deviceRepo,
+                vendorRepo = m.vendorRepo,
+                kernelRepo = m.kernelRepo,
+                extras = m.extras,
+            )
+        }
+    }
+
+    // Re-match automatically when live GitHub repos finish fetching
+    LaunchedEffect(state.myRepos) {
+        if (rDeviceRepoName.isBlank() || rVendorRepoName.isBlank() || rKernelRepoName.isBlank() || kRepo.isBlank()) {
+            syncAutoMatchedReposFor(state.selectedDevice)
+        }
+    }
+
     fun applyDevicePreset(dev: DevicePreset) {
         vm.selectDevicePreset(dev)
         kCodename = dev.codename
-        if (kSourceId == "custom_kernel") {
-            kDefconfig = dev.defaultDefconfig
-        }
+        kDefconfig = dev.defaultDefconfig
         rCodename = dev.codename
         tCodename = dev.codename
         tBrand = dev.brand
         tModel = dev.model
         tPlatform = dev.platform
         tHeaderVersion = dev.bootHeaderVersion
+        syncAutoMatchedReposFor(dev)
     }
 
     val selectedRom = catalog.roms.firstOrNull { it.id == rFlavorId } ?: catalog.roms.first()
     val selectedRecovery = catalog.recoveries.firstOrNull { it.id == recFlavorId } ?: catalog.recoveries.first()
-    val selectedKernelSource = catalog.kernelSources.firstOrNull { it.id == kSourceId } ?: catalog.kernelSources.first()
+    val selectedKernelSource = kernelSourcesMerged.firstOrNull { it.id == kSourceId }
+        ?: kernelSourcesMerged.firstOrNull { it.repoUrl == kRepo }
+        ?: kernelSourcesMerged.last()
 
     val defconfigOptions = buildList {
         state.scannedDefconfigs.forEach { d -> add(SelectOption(d, "Scanned: $d")) }
         catalog.defconfigs.forEach { preset ->
             if (none { it.id == preset.id }) add(preset)
         }
+    }
+
+    val deviceReposList = state.myRepos.sortedByDescending { it.name.contains("device", true) && !it.name.contains("twrp", true) }
+    val vendorReposList = state.myRepos.sortedByDescending { it.name.contains("vendor", true) }
+    val kernelReposList = state.myRepos.sortedByDescending { it.name.contains("kernel", true) }
+    val recoveryReposList = state.myRepos.sortedByDescending {
+        it.name.contains("twrp", true) || it.name.contains("orangefox", true) || it.name.contains("recovery", true)
+    }
+
+    fun rebuildRoomserviceFromSelection(
+        devName: String = rDeviceRepoName,
+        venName: String = rVendorRepoName,
+        kerName: String = rKernelRepoName,
+    ) {
+        val d = state.myRepos.firstOrNull { it.fullName == devName }
+        val v = state.myRepos.firstOrNull { it.fullName == venName }
+        val k = state.myRepos.firstOrNull { it.fullName == kerName }
+        rRoomservice = PresetCatalog.buildAutoRoomserviceXml(
+            codename = rCodename,
+            brand = state.selectedDevice.brand,
+            deviceRepo = d,
+            vendorRepo = v,
+            kernelRepo = k,
+            extras = autoMatched.extras,
+        )
     }
 
     Column(
@@ -193,7 +298,7 @@ fun PipelinesScreen(
                     }
                 }
                 Text(
-                    "Codename: ${state.selectedDevice.codename} · SoC: ${state.selectedDevice.platform}",
+                    "Codename: ${state.selectedDevice.codename} · ${state.myRepos.size} GitHub repos loaded",
                     style = MaterialTheme.typography.bodySmall,
                     color = ForgeColors.TextMuted,
                     modifier = Modifier.align(Alignment.CenterVertically),
@@ -216,8 +321,8 @@ fun PipelinesScreen(
                 Text("Android Kernel + KernelSU + AnyKernel3", style = MaterialTheme.typography.titleMedium)
 
                 ForgeDropdown(
-                    label = "Kernel Source Preset",
-                    items = catalog.kernelSources,
+                    label = "Kernel Source (My Repos Auto-Selected)",
+                    items = kernelSourcesMerged,
                     selectedLabel = selectedKernelSource.label,
                     itemLabel = { it.label },
                     onSelect = { ks ->
@@ -402,6 +507,40 @@ fun PipelinesScreen(
                     )
                 }
 
+                // My GitHub Tree Pickers (auto-selected)
+                if (state.myRepos.isNotEmpty()) {
+                    ForgeDropdown(
+                        label = "Device Tree Repo (Auto-Selected)",
+                        items = deviceReposList,
+                        selectedLabel = rDeviceRepoName.ifBlank { "Select device repo" },
+                        itemLabel = { "${it.name} (${it.defaultBranch})" },
+                        onSelect = { repo ->
+                            rDeviceRepoName = repo.fullName
+                            rebuildRoomserviceFromSelection(devName = repo.fullName)
+                        },
+                    )
+                    ForgeDropdown(
+                        label = "Vendor Tree Repo (Auto-Selected)",
+                        items = vendorReposList,
+                        selectedLabel = rVendorRepoName.ifBlank { "Select vendor repo" },
+                        itemLabel = { "${it.name} (${it.defaultBranch})" },
+                        onSelect = { repo ->
+                            rVendorRepoName = repo.fullName
+                            rebuildRoomserviceFromSelection(venName = repo.fullName)
+                        },
+                    )
+                    ForgeDropdown(
+                        label = "Kernel Tree Repo (Auto-Selected)",
+                        items = kernelReposList,
+                        selectedLabel = rKernelRepoName.ifBlank { "Select kernel repo" },
+                        itemLabel = { "${it.name} (${it.defaultBranch})" },
+                        onSelect = { repo ->
+                            rKernelRepoName = repo.fullName
+                            rebuildRoomserviceFromSelection(kerName = repo.fullName)
+                        },
+                    )
+                }
+
                 Text("Where to Build", style = MaterialTheme.typography.labelMedium, color = ForgeColors.TextMuted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
@@ -414,7 +553,7 @@ fun PipelinesScreen(
                 }
 
                 TextButton(onClick = { rAdvanced = !rAdvanced }) {
-                    Text(if (rAdvanced) "Hide Custom Manifest & Options ▲" else "Custom Manifest / roomservice.xml / Override ▼")
+                    Text(if (rAdvanced) "Hide Custom Manifest & roomservice.xml ▲" else "Custom Manifest & roomservice.xml ▼")
                 }
 
                 if (rAdvanced) {
@@ -423,9 +562,12 @@ fun PipelinesScreen(
                     OutlinedTextField(value = rCustomBranch, onValueChange = { rCustomBranch = it }, label = { Text("Override Branch (optional)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         value = rRoomservice,
-                        onValueChange = { rRoomservice = it },
-                        label = { Text("roomservice.xml local manifest (optional)") },
-                        minLines = 3,
+                        onValueChange = {
+                            rAutoRoomservice = false
+                            rRoomservice = it
+                        },
+                        label = { Text("roomservice.xml (auto-filled from your repos)") },
+                        minLines = 4,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -517,9 +659,21 @@ fun PipelinesScreen(
             2 -> ForgeCard {
                 Text("Recovery Builder (TWRP / OrangeFox / PBRP)", style = MaterialTheme.typography.titleMedium)
 
+                if (recoveryReposList.isNotEmpty()) {
+                    ForgeDropdown(
+                        label = "My GitHub Recovery Repo (Auto-Selected)",
+                        items = recoveryReposList,
+                        selectedLabel = recGitHubRepoName.ifBlank { "Select GitHub repo" },
+                        itemLabel = { "${it.fullName} (${it.defaultBranch})" },
+                        onSelect = { repo: GitHubRepoItem ->
+                            recGitHubRepoName = repo.fullName
+                        },
+                    )
+                }
+
                 if (state.discoveredTrees.isNotEmpty()) {
                     ForgeDropdown(
-                        label = "Select Local Device Tree",
+                        label = "Local Device Tree",
                         items = state.discoveredTrees,
                         selectedLabel = state.discoveredTrees.firstOrNull { it.path == recTreePath }?.name ?: recTreePath,
                         itemLabel = { "${it.name} (${it.arch})" },
@@ -529,7 +683,7 @@ fun PipelinesScreen(
                 OutlinedTextField(
                     value = recTreePath,
                     onValueChange = { recTreePath = it },
-                    label = { Text("Device Tree Path") },
+                    label = { Text("Local Device Tree Path") },
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -569,7 +723,11 @@ fun PipelinesScreen(
                     Button(
                         onClick = {
                             if (recMode == "github_actions") {
-                                vm.openCloudForWorkflow(banner = "Select build-twrp workflow in Cloud tab to dispatch")
+                                val selectedGh = state.myRepos.firstOrNull { it.fullName == recGitHubRepoName }
+                                if (selectedGh != null) {
+                                    vm.selectCloudRepo(selectedGh.fullName, selectedGh.defaultBranch)
+                                }
+                                vm.openCloudForWorkflow(banner = "Repo $recGitHubRepoName selected — sync & dispatch in Cloud tab")
                             } else if (!engineReady) {
                                 vm.showBanner("Start & pair Ubuntu engine first, or select GitHub Actions")
                             } else {
@@ -625,6 +783,9 @@ fun PipelinesScreen(
                 }
                 Button(
                     onClick = {
+                        val dRepo = state.myRepos.firstOrNull { it.fullName == rDeviceRepoName } ?: autoMatched.deviceRepo
+                        val vRepo = state.myRepos.firstOrNull { it.fullName == rVendorRepoName } ?: autoMatched.vendorRepo
+                        val kRepoObj = state.myRepos.firstOrNull { it.fullName == rKernelRepoName } ?: autoMatched.kernelRepo
                         vm.generateDeviceTree(
                             JSONObject()
                                 .put("codename", tCodename)
@@ -636,6 +797,12 @@ fun PipelinesScreen(
                                 .put("ab_partitions", state.selectedDevice.abPartitions)
                                 .put("virtual_ab", state.selectedDevice.virtualAb)
                                 .put("dynamic_partitions", state.selectedDevice.dynamicPartitions)
+                                .put("device_repo", dRepo?.fullName.orEmpty())
+                                .put("device_branch", dRepo?.defaultBranch.orEmpty())
+                                .put("kernel_repo", kRepoObj?.fullName.orEmpty())
+                                .put("kernel_branch", kRepoObj?.defaultBranch.orEmpty())
+                                .put("vendor_repo", vRepo?.fullName.orEmpty())
+                                .put("vendor_branch", vRepo?.defaultBranch.orEmpty())
                                 .put("write_to_workspace", tWriteWorkspace && engineReady)
                         )
                     },
@@ -685,5 +852,7 @@ fun PipelinesScreen(
                 CodeBlockBox(title = "Generated Build Script (-j${plan.jobs})", code = plan.script, onCopied = { vm.showBanner(it) })
             }
         }
+
+        Spacer(Modifier.height(24.dp))
     }
 }

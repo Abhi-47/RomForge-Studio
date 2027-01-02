@@ -4,11 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,13 +42,13 @@ import com.romforge.studio.ui.theme.ForgeColors
 import com.romforge.studio.vm.StudioUiState
 import com.romforge.studio.vm.StudioViewModel
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CloudScreen(
     state: StudioUiState,
     vm: StudioViewModel,
 ) {
     val context = LocalContext.current
+    var ghUser by rememberSaveable(state.settings.githubUsername) { mutableStateOf(state.settings.githubUsername) }
     var repo by rememberSaveable(state.settings.githubOwnerRepo) { mutableStateOf(state.settings.githubOwnerRepo) }
     var ref by rememberSaveable(state.settings.githubRef) { mutableStateOf(state.settings.githubRef) }
     var token by rememberSaveable(state.settings.githubToken) { mutableStateOf(state.settings.githubToken) }
@@ -79,18 +78,32 @@ fun CloudScreen(
                 color = ForgeColors.TextMuted,
             )
 
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PresetCatalog.quickRepos.forEach { presetRepo ->
-                    FilterChip(
-                        selected = repo == presetRepo,
-                        onClick = { repo = presetRepo },
-                        label = { Text(presetRepo.substringAfter("/")) },
-                    )
+            if (state.myRepos.isNotEmpty()) {
+                val sortedRepos = state.myRepos.sortedByDescending {
+                    it.name.contains("device", true) ||
+                        it.name.contains("kernel", true) ||
+                        it.name.contains("vendor", true) ||
+                        it.name.contains("twrp", true) ||
+                        it.name.contains("rom", true)
                 }
+                ForgeDropdown(
+                    label = "My GitHub Repositories (${sortedRepos.size})",
+                    items = sortedRepos,
+                    selectedLabel = sortedRepos.firstOrNull { it.fullName == repo }?.let { "${it.name} (${it.defaultBranch})" } ?: repo,
+                    itemLabel = { "${it.name} (${it.defaultBranch})${if (it.isPrivate) " [private]" else ""}" },
+                    onSelect = { selected ->
+                        repo = selected.fullName
+                        ref = selected.defaultBranch
+                        vm.selectCloudRepo(selected.fullName, selected.defaultBranch)
+                    },
+                )
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = ghUser, onValueChange = { ghUser = it }, label = { Text("GitHub User") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("Branch / Ref") }, singleLine = true, modifier = Modifier.weight(1f))
+            }
             OutlinedTextField(value = repo, onValueChange = { repo = it }, label = { Text("Repository (owner/repo)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("Branch / Ref") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(
                 value = token,
                 onValueChange = { token = it },
@@ -104,6 +117,7 @@ fun CloudScreen(
                     onClick = {
                         vm.updateSettings(
                             state.settings.copy(
+                                githubUsername = ghUser,
                                 githubOwnerRepo = repo,
                                 githubRef = ref,
                                 githubToken = token,
@@ -115,6 +129,7 @@ fun CloudScreen(
                     onClick = {
                         vm.updateSettings(
                             state.settings.copy(
+                                githubUsername = ghUser,
                                 githubOwnerRepo = repo,
                                 githubRef = ref,
                                 githubToken = token,
@@ -287,5 +302,7 @@ fun CloudScreen(
                 CodeBlockBox(title = "SSH Probe Output", code = state.sshTestResult, onCopied = { vm.showBanner(it) })
             }
         }
+
+        Spacer(Modifier.height(24.dp))
     }
 }

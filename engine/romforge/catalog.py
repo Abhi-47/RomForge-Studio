@@ -19,7 +19,15 @@ DEVICE_PRESETS: list[dict[str, object]] = [
         "boot_header_version": 4,
         "page_size": 4096,
         "shipping_api_level": 34,
-        "default_defconfig": "vendor/crow_GKI.config",
+        "default_defconfig": "gki_defconfig",
+        "kernel_repo": "https://github.com/Abhi-47/android_kernel_motorola_sm7550.git",
+        "kernel_branch": "kernel-lts-210-correct",
+        "device_repo": "Abhi-47/android_device_motorola_eqe",
+        "device_branch": "sixteen",
+        "vendor_repo": "Abhi-47/proprietary_vendor_motorola_eqe",
+        "vendor_branch": "sixteen",
+        "twrp_repo": "Abhi-47/twrp_device_motorola_eqe",
+        "twrp_branch": "main",
     },
     {
         "id": "qualcomm_gki",
@@ -205,6 +213,20 @@ KERNEL_DEFCONFIG_PRESETS: list[dict[str, str]] = [
 ]
 
 KERNEL_SOURCE_PRESETS: list[dict[str, str]] = [
+    {
+        "id": "abhi_sm7550",
+        "label": "My Repo: android_kernel_motorola_sm7550 (lts-210)",
+        "repo_url": "https://github.com/Abhi-47/android_kernel_motorola_sm7550.git",
+        "branch": "kernel-lts-210-correct",
+        "defconfig": "gki_defconfig",
+    },
+    {
+        "id": "abhi_sm7550_a17",
+        "label": "My Repo: android_kernel_motorola_sm7550_a17 (main)",
+        "repo_url": "https://github.com/Abhi-47/android_kernel_motorola_sm7550_a17.git",
+        "branch": "main",
+        "defconfig": "gki_defconfig",
+    },
     {
         "id": "aosp_gki_6_1",
         "label": "AOSP Common GKI 6.1 (android14-6.1)",

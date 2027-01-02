@@ -140,6 +140,16 @@ data class GitHubArtifactItem(
     val expired: Boolean,
 )
 
+data class GitHubRepoItem(
+    val fullName: String,
+    val name: String,
+    val defaultBranch: String,
+    val cloneUrl: String,
+    val htmlUrl: String,
+    val isPrivate: Boolean,
+    val description: String,
+)
+
 data class LocalPhoneHardware(
     val device: String,
     val brand: String,

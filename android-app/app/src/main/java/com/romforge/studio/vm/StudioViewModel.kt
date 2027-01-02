@@ -13,6 +13,7 @@ import com.romforge.studio.data.EngineClient
 import com.romforge.studio.data.EngineHealth
 import com.romforge.studio.data.GitHubArtifactItem
 import com.romforge.studio.data.GitHubDirectClient
+import com.romforge.studio.data.GitHubRepoItem
 import com.romforge.studio.data.GitHubRunItem
 import com.romforge.studio.data.GitHubWorkflowItem
 import com.romforge.studio.data.LocalDeviceProbe
@@ -66,6 +67,7 @@ data class StudioUiState(
     val consoleLines: List<String> = emptyList(),
     val workflows: List<GitHubWorkflowItem> = emptyList(),
     val runs: List<GitHubRunItem> = emptyList(),
+    val myRepos: List<GitHubRepoItem> = PresetCatalog.defaultUserRepos,
     val runArtifacts: Map<Long, List<GitHubArtifactItem>> = emptyMap(),
     val cloudDispatchInputs: String = "",
     val workflowYamlPreview: String = "",
@@ -94,6 +96,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     init {
         startTelemetryLoop()
         refreshAll()
+        refreshMyRepos()
     }
 
     fun selectTab(tab: ForgeTab) {
@@ -117,9 +120,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateSettings(newSettings: AppSettings) {
-        store.save(newSettings)
-        _state.update { it.copy(settings = newSettings, bannerMessage = "Settings saved") }
+        val inferredUser = newSettings.githubUsername.ifBlank {
+            newSettings.githubOwnerRepo.substringBefore("/", "Abhi-47")
+        }
+        val clean = newSettings.copy(githubUsername = inferredUser)
+        store.save(clean)
+        _state.update { it.copy(settings = clean, bannerMessage = "Settings saved") }
         refreshAll()
+        refreshMyRepos()
+    }
+
+    fun refreshMyRepos() {
+        val cfg = _state.value.settings
+        val user = cfg.githubUsername.ifBlank { cfg.githubOwnerRepo.substringBefore("/", "Abhi-47") }
+        if (user.isBlank() && cfg.githubToken.isBlank()) return
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { github.listUserRepos(user, cfg.githubToken) }
+            res.onSuccess { repos ->
+                if (repos.isNotEmpty()) {
+                    _state.update { it.copy(myRepos = repos) }
+                }
+            }
+        }
+    }
+
+    fun selectCloudRepo(fullName: String, branch: String = "main") {
+        val updated = _state.value.settings.copy(
+            githubOwnerRepo = fullName,
+            githubRef = branch.ifBlank { "main" },
+            githubUsername = fullName.substringBefore("/", _state.value.settings.githubUsername),
+        )
+        store.save(updated)
+        _state.update { it.copy(settings = updated) }
     }
 
     private fun startTelemetryLoop() {

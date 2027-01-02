@@ -118,6 +118,33 @@ class GitHubDirectClient {
         }
     }
 
+    fun listUserRepos(username: String, token: String): Result<List<GitHubRepoItem>> = runCatching {
+        val path = if (token.isNotBlank()) {
+            "/user/repos?per_page=100&sort=updated&affiliation=owner"
+        } else {
+            "/users/${username.trim()}/repos?per_page=100&sort=updated"
+        }
+        val (code, text) = request("GET", path, token)
+        if (code !in 200..299) error(parseError(code, text))
+        val arr = JSONArray(text)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONObject(i) ?: continue
+                add(
+                    GitHubRepoItem(
+                        fullName = r.optString("full_name"),
+                        name = r.optString("name"),
+                        defaultBranch = r.optString("default_branch", "main"),
+                        cloneUrl = r.optString("clone_url"),
+                        htmlUrl = r.optString("html_url"),
+                        isPrivate = r.optBoolean("private", false),
+                        description = r.optString("description"),
+                    )
+                )
+            }
+        }
+    }
+
     private fun parseError(code: Int, text: String): String {
         val msg = runCatching { JSONObject(text).optString("message") }.getOrNull()
         return msg?.takeIf { it.isNotBlank() } ?: "GitHub HTTP $code"

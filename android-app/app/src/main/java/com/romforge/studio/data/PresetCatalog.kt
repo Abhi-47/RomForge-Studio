@@ -108,11 +108,124 @@ object PresetCatalog {
     )
 
     val defaultKernelSources = listOf(
+        KernelSourcePreset("abhi_sm7550", "My Repo: android_kernel_motorola_sm7550 (lts-210)", "https://github.com/Abhi-47/android_kernel_motorola_sm7550.git", "kernel-lts-210-correct", "gki_defconfig"),
+        KernelSourcePreset("abhi_sm7550_a17", "My Repo: android_kernel_motorola_sm7550_a17 (main)", "https://github.com/Abhi-47/android_kernel_motorola_sm7550_a17.git", "main", "gki_defconfig"),
         KernelSourcePreset("aosp_gki_6_1", "AOSP Common GKI 6.1 (android14-6.1)", "https://android.googlesource.com/kernel/common", "android14-6.1", "gki_defconfig"),
         KernelSourcePreset("aosp_gki_5_15", "AOSP Common GKI 5.15 (android13-5.15)", "https://android.googlesource.com/kernel/common", "android13-5.15", "gki_defconfig"),
         KernelSourcePreset("aosp_gki_6_6", "AOSP Common GKI 6.6 (android15-6.6)", "https://android.googlesource.com/kernel/common", "android15-6.6", "gki_defconfig"),
         KernelSourcePreset("custom_kernel", "Custom Git Repo / Local Path", "", "main", "gki_defconfig"),
     )
+
+    val defaultUserRepos = listOf(
+        GitHubRepoItem("Abhi-47/android_device_motorola_eqe", "android_device_motorola_eqe", "sixteen", "https://github.com/Abhi-47/android_device_motorola_eqe.git", "https://github.com/Abhi-47/android_device_motorola_eqe", false, ""),
+        GitHubRepoItem("Abhi-47/proprietary_vendor_motorola_eqe", "proprietary_vendor_motorola_eqe", "sixteen", "https://github.com/Abhi-47/proprietary_vendor_motorola_eqe.git", "https://github.com/Abhi-47/proprietary_vendor_motorola_eqe", false, ""),
+        GitHubRepoItem("Abhi-47/proprietary_vendor_motorola_eqe_a17", "proprietary_vendor_motorola_eqe_a17", "main", "https://github.com/Abhi-47/proprietary_vendor_motorola_eqe_a17.git", "https://github.com/Abhi-47/proprietary_vendor_motorola_eqe_a17", false, ""),
+        GitHubRepoItem("Abhi-47/android_kernel_motorola_sm7550", "android_kernel_motorola_sm7550", "kernel-lts-210-correct", "https://github.com/Abhi-47/android_kernel_motorola_sm7550.git", "https://github.com/Abhi-47/android_kernel_motorola_sm7550", false, ""),
+        GitHubRepoItem("Abhi-47/android_kernel_motorola_sm7550_a17", "android_kernel_motorola_sm7550_a17", "main", "https://github.com/Abhi-47/android_kernel_motorola_sm7550_a17.git", "https://github.com/Abhi-47/android_kernel_motorola_sm7550_a17", false, ""),
+        GitHubRepoItem("Abhi-47/android_kernel_motorola_sm7550-devicetrees", "android_kernel_motorola_sm7550-devicetrees", "sixteen", "https://github.com/Abhi-47/android_kernel_motorola_sm7550-devicetrees.git", "https://github.com/Abhi-47/android_kernel_motorola_sm7550-devicetrees", false, ""),
+        GitHubRepoItem("Abhi-47/android_kernel_motorola_sm7550-modules", "android_kernel_motorola_sm7550-modules", "sixteen", "https://github.com/Abhi-47/android_kernel_motorola_sm7550-modules.git", "https://github.com/Abhi-47/android_kernel_motorola_sm7550-modules", false, ""),
+        GitHubRepoItem("Abhi-47/twrp_device_motorola_eqe", "twrp_device_motorola_eqe", "main", "https://github.com/Abhi-47/twrp_device_motorola_eqe.git", "https://github.com/Abhi-47/twrp_device_motorola_eqe", false, ""),
+        GitHubRepoItem("Abhi-47/android_hardware_motorola", "android_hardware_motorola", "sixteen", "https://github.com/Abhi-47/android_hardware_motorola.git", "https://github.com/Abhi-47/android_hardware_motorola", false, ""),
+        GitHubRepoItem("Abhi-47/android_device_qcom_sepolicy_vndr", "android_device_qcom_sepolicy_vndr", "lineage-24.0-caf-sm8450", "https://github.com/Abhi-47/android_device_qcom_sepolicy_vndr.git", "https://github.com/Abhi-47/android_device_qcom_sepolicy_vndr", false, ""),
+        GitHubRepoItem("Abhi-47/android_device_qcom_wfd", "android_device_qcom_wfd", "sixteen", "https://github.com/Abhi-47/android_device_qcom_wfd.git", "https://github.com/Abhi-47/android_device_qcom_wfd", false, ""),
+        GitHubRepoItem("Abhi-47/proprietary_vendor_qcom_wfd", "proprietary_vendor_qcom_wfd", "sixteen", "https://github.com/Abhi-47/proprietary_vendor_qcom_wfd.git", "https://github.com/Abhi-47/proprietary_vendor_qcom_wfd", false, ""),
+        GitHubRepoItem("Abhi-47/RomForge-Studio", "RomForge-Studio", "main", "https://github.com/Abhi-47/RomForge-Studio.git", "https://github.com/Abhi-47/RomForge-Studio", false, ""),
+    )
+
+    data class MatchedRepos(
+        val deviceRepo: GitHubRepoItem?,
+        val vendorRepo: GitHubRepoItem?,
+        val kernelRepo: GitHubRepoItem?,
+        val recoveryRepo: GitHubRepoItem?,
+        val extras: List<Pair<GitHubRepoItem, String>>,
+    )
+
+    fun autoMatchRepos(codename: String, brand: String, repos: List<GitHubRepoItem>): MatchedRepos {
+        val c = codename.lowercase()
+        val b = brand.lowercase()
+
+        fun bestMatch(vararg predicates: (GitHubRepoItem) -> Boolean): GitHubRepoItem? {
+            for (pred in predicates) {
+                val hit = repos.firstOrNull(pred)
+                if (hit != null) return hit
+            }
+            return null
+        }
+
+        val deviceRepo = bestMatch(
+            { it.name.equals("android_device_${b}_$c", ignoreCase = true) },
+            { it.name.contains("android_device", true) && it.name.contains(c, true) },
+            { it.name.contains("device_", true) && !it.name.contains("twrp", true) && it.name.contains(b, true) },
+        )
+        val vendorRepo = bestMatch(
+            { it.name.equals("proprietary_vendor_${b}_$c", ignoreCase = true) },
+            { it.name.contains("vendor", true) && it.name.contains(c, true) },
+            { it.name.contains("vendor", true) && it.name.contains(b, true) },
+        )
+        val kernelRepo = bestMatch(
+            { it.name.equals("android_kernel_${b}_$c", ignoreCase = true) },
+            { it.name.equals("android_kernel_motorola_sm7550", ignoreCase = true) && c == "eqe" },
+            { it.name.contains("kernel", true) && !it.name.contains("modules", true) && !it.name.contains("devicetrees", true) && (it.name.contains(c, true) || it.name.contains(b, true)) },
+            { it.name.contains("kernel", true) && !it.name.contains("modules", true) && !it.name.contains("devicetrees", true) },
+        )
+        val recoveryRepo = bestMatch(
+            { it.name.equals("twrp_device_${b}_$c", ignoreCase = true) },
+            { (it.name.contains("twrp", true) || it.name.contains("orangefox", true) || it.name.contains("recovery", true)) && it.name.contains(c, true) },
+            { it.name.contains("twrp", true) || it.name.contains("orangefox", true) },
+        )
+
+        val extras = buildList {
+            repos.firstOrNull { it.name.contains("kernel", true) && it.name.contains("devicetrees", true) }?.let {
+                add(it to "kernel/$b/sm7550-devicetrees")
+            }
+            repos.firstOrNull { it.name.contains("kernel", true) && it.name.contains("modules", true) && !it.name.endsWith("_a17", true) }?.let {
+                add(it to "kernel/$b/sm7550-modules")
+            }
+            repos.firstOrNull { it.name.equals("android_hardware_$b", ignoreCase = true) }?.let {
+                add(it to "hardware/$b")
+            }
+            repos.firstOrNull { it.name.contains("sepolicy_vndr", true) }?.let {
+                add(it to "device/qcom/sepolicy_vndr/sm8450")
+            }
+            repos.firstOrNull { it.name.equals("android_device_qcom_wfd", ignoreCase = true) }?.let {
+                add(it to "device/qcom/wfd")
+            }
+            repos.firstOrNull { it.name.equals("proprietary_vendor_qcom_wfd", ignoreCase = true) }?.let {
+                add(it to "vendor/qcom/wfd")
+            }
+        }
+
+        return MatchedRepos(deviceRepo, vendorRepo, kernelRepo, recoveryRepo, extras)
+    }
+
+    fun buildAutoRoomserviceXml(
+        codename: String,
+        brand: String,
+        deviceRepo: GitHubRepoItem?,
+        vendorRepo: GitHubRepoItem?,
+        kernelRepo: GitHubRepoItem?,
+        extras: List<Pair<GitHubRepoItem, String>> = emptyList(),
+    ): String {
+        val c = codename.lowercase().ifBlank { "eqe" }
+        val b = brand.lowercase().ifBlank { "motorola" }
+        val kernelPath = if (kernelRepo?.name?.contains("sm7550", true) == true) {
+            "kernel/$b/sm7550"
+        } else {
+            "kernel/$b/$c"
+        }
+        return buildString {
+            appendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
+            appendLine("<manifest>")
+            appendLine("  <remote name=\"github\" fetch=\"https://github.com/\" />")
+            deviceRepo?.let { appendLine("  <project name=\"${it.fullName}\" path=\"device/$b/$c\" remote=\"github\" revision=\"${it.defaultBranch}\" />") }
+            vendorRepo?.let { appendLine("  <project name=\"${it.fullName}\" path=\"vendor/$b/$c\" remote=\"github\" revision=\"${it.defaultBranch}\" />") }
+            kernelRepo?.let { appendLine("  <project name=\"${it.fullName}\" path=\"$kernelPath\" remote=\"github\" revision=\"${it.defaultBranch}\" />") }
+            extras.forEach { (repo, dest) ->
+                appendLine("  <project name=\"${repo.fullName}\" path=\"$dest\" remote=\"github\" revision=\"${repo.defaultBranch}\" />")
+            }
+            appendLine("</manifest>")
+        }.trimEnd()
+    }
 
     val defaultCompilers = listOf(
         SelectOption("llvm", "Clang + LLD (LLVM=1 LLVM_IAS=1)"),

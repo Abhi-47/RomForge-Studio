@@ -11,6 +11,7 @@ data class AppSettings(
     val survivalProfile: String = "conservative_8gb",
     val thermalPauseC: Float = 82f,
     val minAvailRamMb: Int = 450,
+    val githubUsername: String = "Abhi-47",
     val githubOwnerRepo: String = "Abhi-47/twrp_device_motorola_eqe",
     val githubToken: String = "",
     val githubRef: String = "main",
@@ -35,6 +36,7 @@ class SettingsStore(context: Context) {
         survivalProfile = prefs.getString("survival_profile", "conservative_8gb") ?: "conservative_8gb",
         thermalPauseC = prefs.getFloat("thermal_pause_c", 82f),
         minAvailRamMb = prefs.getInt("min_avail_ram_mb", 450),
+        githubUsername = prefs.getString("gh_username", "Abhi-47") ?: "Abhi-47",
         githubOwnerRepo = prefs.getString("gh_owner_repo", "Abhi-47/twrp_device_motorola_eqe") ?: "",
         githubToken = prefs.getString("gh_token", "") ?: "",
         githubRef = prefs.getString("gh_ref", "main") ?: "main",
@@ -54,6 +56,7 @@ class SettingsStore(context: Context) {
             .putString("survival_profile", settings.survivalProfile)
             .putFloat("thermal_pause_c", settings.thermalPauseC)
             .putInt("min_avail_ram_mb", settings.minAvailRamMb)
+            .putString("gh_username", settings.githubUsername.trim())
             .putString("gh_owner_repo", settings.githubOwnerRepo.trim())
             .putString("gh_token", settings.githubToken.trim())
             .putString("gh_ref", settings.githubRef.trim())

@@ -32,6 +32,9 @@ class DeviceSpec:
     device_repo: str = ""
     kernel_repo: str = ""
     vendor_repo: str = ""
+    device_branch: str = ""
+    kernel_branch: str = ""
+    vendor_branch: str = ""
 
 
 def generate_rom_tree_bundle(
@@ -137,7 +140,7 @@ def generate_rom_tree_bundle(
     device_mk_lines.append("")
     device_mk = "\n".join(device_mk_lines)
 
-    def repo_entry(repo_url_or_slug: str, dest: str) -> str:
+    def repo_entry(repo_url_or_slug: str, dest: str, rev_override: str = "") -> str:
         val = repo_url_or_slug.strip()
         if not val:
             return f'  <!-- TODO: add {dest} project -->'
@@ -145,15 +148,16 @@ def generate_rom_tree_bundle(
             val = val[len("https://github.com/"):].rstrip("/")
         if val.endswith(".git"):
             val = val[:-4]
-        return f'  <project name="{val}" path="{dest}" remote="github" revision="{spec.branch}" />'
+        rev = rev_override.strip() or spec.branch
+        return f'  <project name="{val}" path="{dest}" remote="github" revision="{rev}" />'
 
     roomservice_lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         "<manifest>",
         '  <remote name="github" fetch="https://github.com/" />',
-        repo_entry(spec.device_repo or f"Abhi-47/android_device_{brand}_{codename}", f"device/{brand}/{codename}"),
-        repo_entry(spec.kernel_repo or f"Abhi-47/android_kernel_{brand}_{codename}", f"kernel/{brand}/{codename}"),
-        repo_entry(spec.vendor_repo or f"Abhi-47/proprietary_vendor_{brand}_{codename}", f"vendor/{brand}/{codename}"),
+        repo_entry(spec.device_repo or f"Abhi-47/android_device_{brand}_{codename}", f"device/{brand}/{codename}", spec.device_branch),
+        repo_entry(spec.kernel_repo or f"Abhi-47/android_kernel_{brand}_{codename}", f"kernel/{brand}/{codename}", spec.kernel_branch),
+        repo_entry(spec.vendor_repo or f"Abhi-47/proprietary_vendor_{brand}_{codename}", f"vendor/{brand}/{codename}", spec.vendor_branch),
         "</manifest>",
         "",
     ]
