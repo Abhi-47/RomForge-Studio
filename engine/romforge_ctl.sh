@@ -15,10 +15,22 @@ case "${1:-status}" in
       echo "RomForge engine already running (pid $(cat "$PID_FILE")) on 127.0.0.1:${PORT}"
       exit 0
     fi
-    PYTHONPATH="$SCRIPT_DIR" nohup python3 -m romforge.server --host 127.0.0.1 --port "$PORT" < /dev/null > "$LOG_FILE" 2>&1 &
-    echo $! > "$PID_FILE"
-    sleep 0.5
-    echo "Started RomForge engine (pid $(cat "$PID_FILE")) on http://127.0.0.1:${PORT}"
+    PYTHONPATH="$SCRIPT_DIR" nohup setsid python3 -m romforge.server --host 127.0.0.1 --port "$PORT" < /dev/null > "$LOG_FILE" 2>&1 &
+    NEW_PID=$!
+    echo "$NEW_PID" > "$PID_FILE"
+    for _ in $(seq 1 20); do
+      if ! kill -0 "$NEW_PID" 2>/dev/null; then
+        echo "RomForge engine failed to start:" >&2
+        cat "$LOG_FILE" >&2 || true
+        rm -f "$PID_FILE"
+        exit 1
+      fi
+      if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
+        break
+      fi
+      sleep 0.1
+    done
+    echo "Started RomForge engine (pid $NEW_PID) on http://127.0.0.1:${PORT}"
     if [ -f "$TOKEN_FILE" ]; then
       echo "Token file: $TOKEN_FILE"
     fi
@@ -26,12 +38,25 @@ case "${1:-status}" in
   stop)
     if [ -f "$PID_FILE" ]; then
       PID="$(cat "$PID_FILE")"
-      kill "$PID" 2>/dev/null || true
+      if kill -0 "$PID" 2>/dev/null; then
+        kill "$PID" 2>/dev/null || true
+        for _ in $(seq 1 40); do
+          kill -0 "$PID" 2>/dev/null || break
+          sleep 0.1
+        done
+        if kill -0 "$PID" 2>/dev/null; then
+          kill -9 "$PID" 2>/dev/null || true
+        fi
+      fi
       rm -f "$PID_FILE"
       echo "Stopped RomForge engine (pid $PID)"
     else
       echo "RomForge engine is not running"
     fi
+    ;;
+  restart)
+    "$0" stop
+    "$0" start
     ;;
   token)
     if [ -f "$TOKEN_FILE" ]; then
@@ -52,7 +77,7 @@ case "${1:-status}" in
     fi
     ;;
   *)
-    echo "Usage: $0 {start|stop|status|token}" >&2
+    echo "Usage: $0 {start|stop|restart|status|token}" >&2
     exit 2
     ;;
 esac

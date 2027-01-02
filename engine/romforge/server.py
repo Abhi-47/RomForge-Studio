@@ -9,6 +9,7 @@ import os
 import queue
 import signal
 import sys
+import threading
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -568,7 +569,8 @@ def main() -> int:
     server, ctx = create_server(host=args.host, port=args.port, no_auth=args.no_auth)
 
     def _shutdown(_signum: int, _frame: Any) -> None:
-        server.shutdown()
+        # Must not call server.shutdown() synchronously on the thread running serve_forever().
+        threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, _shutdown)
     signal.signal(signal.SIGINT, _shutdown)
